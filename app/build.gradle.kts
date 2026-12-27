@@ -12,6 +12,10 @@ val cauHinhMay = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
+// Khóa ký nằm ngoài git; máy không có khóa vẫn build được bản debug.
+val khoaKy = rootProject.file("khoa_ky/khoa.properties").takeIf { it.exists() }
+    ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+
 android {
     namespace = "vn.chamthi.offline"
     compileSdk = 36
@@ -38,8 +42,20 @@ android {
         }
     }
 
+    signingConfigs {
+        if (khoaKy != null) create("phatHanh") {
+            storeFile = rootProject.file(khoaKy.getProperty("storeFile"))
+            storePassword = khoaKy.getProperty("password")
+            keyAlias = khoaKy.getProperty("keyAlias")
+            keyPassword = khoaKy.getProperty("password")
+        }
+    }
+
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("phatHanh")
+        }
     }
 
     compileOptions {
