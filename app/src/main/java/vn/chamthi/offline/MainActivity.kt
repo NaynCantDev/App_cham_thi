@@ -3,11 +3,15 @@ package vn.chamthi.offline
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.Text
+import androidx.activity.enableEdgeToEdge
+import vn.chamthi.offline.man_hinh.DieuHuong
+import vn.chamthi.offline.man_hinh.GiaoDien
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { Text("Chấm thi") }
+        enableEdgeToEdge()
+        val loiCham = (application as UngDung).loiCham
+        setContent { GiaoDien { DieuHuong(loiCham) } }
     }
 }
