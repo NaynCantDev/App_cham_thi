@@ -1,7 +1,6 @@
 package vn.chamthi.offline.man_hinh
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -201,7 +200,7 @@ private fun ChonTep(
 ) {
     val context = LocalContext.current
     val phamVi = rememberCoroutineScope()
-    val trinhChon = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+    val trinhChon = rememberLauncherForActivityResult(ChonMotFile()) { uri ->
         if (uri != null) phamVi.launch {
             try {
                 khiChon(context.chepVaoTam(uri))

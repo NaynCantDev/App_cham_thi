@@ -2,7 +2,6 @@ package vn.chamthi.offline.man_hinh
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.camera.view.LifecycleCameraController
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -83,7 +82,7 @@ fun Chup(
     val thoat = { if ((tienDo?.tong ?: 0) > 1) hoiThoat = true else khiQuayLai() }
     BackHandler(onBack = thoat)
 
-    val chonAnh = rememberLauncherForActivityResult(OpenMultipleDocuments()) { ds ->
+    val chonAnh = rememberLauncherForActivityResult(ChonNhieuFile()) { ds ->
         vm.nhapAnh(ds.map { uri -> suspend { context.chepVaoTam(uri).tep } })
     }
 

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -119,6 +120,7 @@ class KetQuaTest {
     }
 
     @Test
+    @SdkSuppress(minSdkVersion = 28) // bộ kiểm thử không chụp được hộp thoại trên Android cũ hơn
     fun chamHaiLanPhongToPhieuRoiTroLai() {
         val bai = cham("chup.jpg").single()
         moChiTiet(bai.id)
