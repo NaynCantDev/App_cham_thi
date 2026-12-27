@@ -55,6 +55,10 @@ class LoiCham(private val goc: File) {
     suspend fun suaBai(kyId: String, baiId: String, sbd: String, maDe: String): Bai =
         goi("sua_bai", Bai.serializer(), kyId, baiId, sbd, maDe)
 
+    /** Ghi ra [dich] ảnh cắt vùng số báo danh và mã đề của một bài. */
+    suspend fun catAnhSbd(kyId: String, baiId: String, dich: File) =
+        goiKhongKetQua("cat_anh_sbd", kyId, baiId, dich.path)
+
     suspend fun xuat(kyId: String, loai: LoaiXuat, dich: File) =
         goiKhongKetQua("xuat", kyId, loai.name, dich.path)
 

@@ -61,6 +61,9 @@ data class Bai(
 ) {
     /** false nghĩa là bài cần người chấm xem lại. */
     val dat: Boolean get() = trangThai == "OK"
+
+    /** Bài chưa tra được họ tên thì gọi theo số báo danh. */
+    val tenHien: String get() = hoTen.ifEmpty { "SBD $sbd" }
 }
 
 enum class LoaiKetQua { DA_LUU, TRUNG, TU_CHOI }

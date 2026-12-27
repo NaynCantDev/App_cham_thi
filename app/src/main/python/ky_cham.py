@@ -11,10 +11,12 @@ import uuid
 import zipfile
 from datetime import datetime
 
+import cv2
+
 from anh_chup import AnhKhongDat, chuan_hoa_anh
 from du_lieu import (export_score_distribution, kiem_tra_dap_an, load_answer_keys, load_student_list,
                      normalize_sbd, xuat_bang_diem)
-from omr_engine import grade_sheet, rescore_from_answers
+from omr_engine import crop_header_preview, grade_sheet, rescore_from_answers
 
 NGUONG_DO_DAM = 0.28  # mặc định của bản Windows
 CAN_KIEM_TRA = "CẦN KIỂM TRA"
@@ -270,6 +272,15 @@ def sua_bai(goc, ky_id, bai_id, sbd, ma_de):
     bai.update(_diem(ky, bai, ma_de))
     _ghi(goc, ky)
     return _mot_bai(goc, ky, bai_id)
+
+
+def cat_anh_sbd(goc, ky_id, bai_id, dich):
+    """Cắt vùng số báo danh và mã đề của phiếu ra file riêng để người chấm đối chiếu khi sửa."""
+    if not any(b["id"] == bai_id for b in _doc(goc, ky_id)["bai"]):
+        raise ValueError("Không tìm thấy bài này.")
+    cat = crop_header_preview(_file_anh(goc, ky_id, bai_id), max_width=620)
+    with open(dich, "wb") as f:
+        f.write(cv2.imencode(".jpg", cat)[1].tobytes())
 
 
 def xuat(goc, ky_id, loai, dich):

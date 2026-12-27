@@ -202,11 +202,11 @@ fun TomTatBai(bai: Bai) {
         Spacer(Modifier.width(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                bai.hoTen.ifEmpty { "SBD ${bai.sbd}" },
+                bai.tenHien,
                 style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                listOf(if (bai.hoTen.isEmpty()) "" else "SBD ${bai.sbd}", bai.lop).filter { it.isNotEmpty() }.joinToString(", "),
+            if (bai.hoTen.isNotEmpty()) Text(
+                listOf("SBD ${bai.sbd}", bai.lop).filter { it.isNotEmpty() }.joinToString(", "),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(

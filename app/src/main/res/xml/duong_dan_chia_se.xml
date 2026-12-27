@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Chỉ thư mục file Excel vừa xuất, không gồm ảnh phiếu hay dữ liệu kỳ chấm. -->
+    <cache-path name="xuat" path="xuat/" />
+</paths>

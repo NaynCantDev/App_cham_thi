@@ -1,11 +1,14 @@
 import importlib
 import os
 
+import cv2
+import numpy as np
 import openpyxl
 import pytest
 
 import ky_cham
 import omr_engine
+from anh_chup import LE
 from du_lieu import load_answer_keys
 from phieu_gia import MA_DE, P1, P2, P3, SBD, chup_gia, ghi_anh, ve_phieu
 
@@ -252,3 +255,18 @@ def test_ky_khong_co_danh_sach_hs_bo_cot_hoc_sinh(goc, dap_an, anh, tmp_path):
     assert ky_cham.cham_anh(goc, ky, anh["scan"])["bai"]["TrangThai"] == "OK"
     ky_cham.xuat(goc, ky, "BANG_DIEM", str(tmp_path / "bang.xlsx"))
     assert openpyxl.load_workbook(tmp_path / "bang.xlsx").active["B1"].value == "MaDe"
+
+
+def test_cat_anh_sbd_de_doi_chieu(goc, ky, anh, tmp_path):
+    b = ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]
+    dich = tmp_path / "sbd.jpg"
+    ky_cham.cat_anh_sbd(goc, ky, b["id"], str(dich))
+    cat = cv2.imread(str(dich), cv2.IMREAD_GRAYSCALE)
+    goc_anh = ve_phieu()[LE + 110:LE + 860, LE + 1340:LE + 1960]
+    assert cat.shape == goc_anh.shape
+    assert np.abs(cat.astype(int) - goc_anh).mean() < 12  # đúng vùng SBD và mã đề
+
+
+def test_cat_anh_cua_bai_khong_co(goc, ky, tmp_path):
+    with pytest.raises(ValueError, match="Không tìm thấy bài"):
+        ky_cham.cat_anh_sbd(goc, ky, "../../x", str(tmp_path / "x.jpg"))
