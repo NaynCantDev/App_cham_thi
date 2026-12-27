@@ -22,6 +22,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -117,6 +118,46 @@ class KetQuaTest {
         cho("Đã lưu, điểm mới 9.75")
         man.onNodeWithText("Đã lưu, điểm mới 9.75").assertIsDisplayed() // không phải cuộn mới thấy
         assertEquals(9.75, runBlocking { loi.danhSachBai(ky, "", false) }.single().tongDiem, 0.0)
+    }
+
+    @Test
+    fun hienCauTraLoiMayDocDuoc() {
+        val bai = cham("chup.jpg").single()
+        moChiTiet(bai.id)
+        cho("10.00")
+        assertEquals("1,5", bai.traLoiP3[0])
+        man.onNodeWithContentDescription("Phần I câu 1: ${bai.traLoiP1[0]}").performScrollTo().assertIsDisplayed()
+        man.onNodeWithContentDescription("Phần II câu 1: Đ Đ Đ S").performScrollTo().assertIsDisplayed()
+        man.onNodeWithContentDescription("Phần III câu 1: 1,5").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun choMayDocKhongRoThiPhaiXacNhanDaXem() {
+        val bai = cham("loa.jpg").single()
+        assertFalse(bai.dat)
+        moChiTiet(bai.id)
+        cho("Không thấy rõ ô tròn ở Phần III")
+        man.onNodeWithText("Đã xem phiếu, giữ kết quả này").performClick()
+        cho("Đã lưu")
+        assertEquals("Đã đối chiếu với phiếu", runBlocking { loi.danhSachBai(ky, "", false) }.single().ghiChu)
+        man.onNodeWithText("Lưu và tính lại điểm").assertIsDisplayed()
+    }
+
+    @Test
+    fun xoaBaiPhaiXacNhan() {
+        val bai = cham("chup.jpg", "em_2.jpg").first()
+        var daThoat = false
+        man.setContent {
+            GiaoDien { ChiTietBai(ChiTietBaiViewModel(loi, ky, bai.id, ungDung.cacheDir), khiQuayLai = { daThoat = true }) }
+        }
+        cho("10.00")
+        man.onNodeWithContentDescription("Xóa bài này").performClick()
+        man.onNodeWithText("Hủy").performClick()
+        assertEquals(2, runBlocking { loi.danhSachBai(ky, "", false) }.size)
+        man.onNodeWithContentDescription("Xóa bài này").performClick()
+        man.onNodeWithText("Xóa bài").performClick()
+        man.waitUntil(CHO_LAU) { daThoat }
+        assertEquals(listOf("12345679"), runBlocking { loi.danhSachBai(ky, "", false) }.map { it.sbd })
     }
 
     @Test

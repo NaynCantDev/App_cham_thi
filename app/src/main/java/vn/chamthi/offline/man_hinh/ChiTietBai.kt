@@ -10,6 +10,8 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +26,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +40,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,6 +62,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntSize
@@ -126,6 +133,20 @@ class ChiTietBaiViewModel(
         loi = null
     }
 
+    /** Còn chỗ máy đọc chưa chắc và chưa sửa gì: lưu lúc này là xác nhận đã xem phiếu. */
+    val dangDoiChieu: Boolean get() = bai?.let { it.nghiNgo.co && it.sbd == sbd && it.maDe == maDe } == true
+
+    fun xoa(xong: () -> Unit) {
+        viewModelScope.launch {
+            try {
+                loiCham.xoaBai(kyId, baiId)
+                xong()
+            } catch (e: LoiNghiepVu) {
+                loi = e.message
+            }
+        }
+    }
+
     fun luu() {
         viewModelScope.launch {
             loi = null
@@ -147,7 +168,22 @@ class ChiTietBaiViewModel(
 fun ChiTietBai(vm: ChiTietBaiViewModel, khiQuayLai: () -> Unit) {
     val bai = vm.bai
     var xemPhieu by rememberSaveable { mutableStateOf(false) }
+    var hoiXoa by rememberSaveable { mutableStateOf(false) }
     if (xemPhieu && bai != null) XemPhieu(bai.fileAnh) { xemPhieu = false }
+    if (hoiXoa && bai != null) {
+        AlertDialog(
+            onDismissRequest = { hoiXoa = false },
+            title = { Text("Xóa bài này?") },
+            text = { Text("Điểm và ảnh phiếu của ${bai.tenHien} sẽ bị xóa khỏi máy, không lấy lại được.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    hoiXoa = false
+                    vm.xoa(khiQuayLai)
+                }) { Text("Xóa bài", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { hoiXoa = false }) { Text("Hủy") } },
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -156,6 +192,11 @@ fun ChiTietBai(vm: ChiTietBaiViewModel, khiQuayLai: () -> Unit) {
                 navigationIcon = {
                     IconButton(onClick = khiQuayLai) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
+                    }
+                },
+                actions = {
+                    if (bai != null) IconButton(onClick = { hoiXoa = true }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Xóa bài này")
                     }
                 },
             )
@@ -176,6 +217,7 @@ fun ChiTietBai(vm: ChiTietBaiViewModel, khiQuayLai: () -> Unit) {
                 DongDiem("Phần II", bai.dungP2, bai.diemP2)
                 DongDiem("Phần III", bai.dungP3, bai.diemP3)
             }
+            CauTraLoi(bai)
             OutlinedButton({ xemPhieu = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Xem cả phiếu") }
 
             Text("Sửa số báo danh, mã đề", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -203,7 +245,9 @@ private fun ThanhLuu(vm: ChiTietBaiViewModel, bai: Bai) {
                 Text("Đã lưu, điểm mới ${hienDiem(bai.tongDiem)}", color = MauTrangThaiHienTai.current.dat, fontWeight = FontWeight.SemiBold)
                 if (!bai.dat) Text(bai.ghiChu, style = MaterialTheme.typography.bodySmall, color = MauTrangThaiHienTai.current.canXem)
             }
-            Button(vm::luu, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Lưu và tính lại điểm") }
+            Button(vm::luu, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(if (vm.dangDoiChieu) "Đã xem phiếu, giữ kết quả này" else "Lưu và tính lại điểm")
+            }
         }
     }
 }
@@ -216,6 +260,41 @@ private fun DongDiem(phan: String, dung: String, diem: Double) {
         Text(hienDiem(diem), fontWeight = FontWeight.SemiBold)
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** Những gì máy đọc được, để người chấm so với phiếu. */
+@Composable
+private fun CauTraLoi(bai: Bai) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Câu trả lời máy đọc được", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        NhomTraLoi("Phần I", bai.traLoiP1)
+        NhomTraLoi("Phần II", bai.traLoiP2.chunked(4) { cau -> cau.joinToString(" ") { if (it == "D") "Đ" else it.ifEmpty { "–" } } })
+        NhomTraLoi("Phần III", bai.traLoiP3)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NhomTraLoi(phan: String, traLoi: List<String>) {
+    if (traLoi.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(phan, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            traLoi.forEachIndexed { i, chu ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = "$phan câu ${i + 1}: ${chu.ifEmpty { "bỏ trống" }}"
+                    },
+                ) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), Arrangement.spacedBy(6.dp)) {
+                        Text("${i + 1}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(chu.ifEmpty { "–" }, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

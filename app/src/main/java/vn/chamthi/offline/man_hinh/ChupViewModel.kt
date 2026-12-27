@@ -6,6 +6,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import vn.chamthi.offline.Bai
@@ -27,6 +30,11 @@ data class AnhHong(val tenTep: String, val lyDo: String)
 
 data class TienDo(val thu: Int, val tong: Int)
 
+/** Chụp một ảnh vào file cho sẵn rồi báo có được không. */
+fun interface MayChup {
+    fun chup(tep: File, xong: (Boolean) -> Unit)
+}
+
 class ChupViewModel(private val loiCham: LoiCham, private val kyId: String) : ViewModel() {
     var tenKy by mutableStateOf("")
         private set
@@ -41,6 +49,10 @@ class ChupViewModel(private val loiCham: LoiCham, private val kyId: String) : Vi
 
     /** Các bài trùng số báo danh đang chờ người dùng quyết, hỏi lần lượt từ đầu danh sách. */
     var cho by mutableStateOf<List<BaiCho>>(emptyList())
+        private set
+
+    /** Đã bấm chụp nhưng máy ảnh chưa lưu xong ảnh. */
+    var dangChup by mutableStateOf(false)
         private set
 
     private var viecCham: Job? = null
@@ -58,6 +70,28 @@ class ChupViewModel(private val loiCham: LoiCham, private val kyId: String) : Vi
         loiCham.danhSachKy().firstOrNull { it.id == kyId }?.let {
             tenKy = it.ten
             soBai = it.soBai
+        }
+    }
+
+    /** Chụp rồi chấm ngay. Bấm khi ảnh trước chưa xong thì bỏ qua, để không có ảnh nào bị rơi mất. */
+    fun chup(boNhoTam: File, may: MayChup) {
+        if (dangChup || viecCham?.isActive == true) return
+        val luc = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.ROOT).format(Date())
+        val tep = File(boNhoTam, "nhap/chup_$luc.jpg").apply { parentFile!!.mkdirs() }
+        val xong = { duoc: Boolean ->
+            dangChup = false
+            if (duoc) {
+                xuLyAnh(listOf(tep))
+            } else {
+                tep.delete()
+                baoLoi("Không chụp được ảnh. Hãy thử lại.")
+            }
+        }
+        dangChup = true
+        try {
+            may.chup(tep, xong)
+        } catch (_: IllegalStateException) { // camera chưa sẵn sàng hoặc vừa bị ứng dụng khác lấy mất
+            xong(false)
         }
     }
 

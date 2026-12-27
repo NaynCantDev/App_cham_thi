@@ -72,6 +72,10 @@ fun Chup(
     val tienDo = vm.tienDo
     var hoiThoat by remember { mutableStateOf(false) }
     val mayAnh = if (coQuyenCamera) nhoMayAnh() else null
+    val sanSang = mayAnh != null && nhoSanSang(mayAnh) {
+        vm.baoLoi("Không mở được camera. Bạn vẫn có thể chọn ảnh có sẵn trong máy.")
+    }
+    val ban = tienDo != null || vm.dangChup
 
     // Bài có thể vừa được sửa ở màn hình kết quả.
     LifecycleResumeEffect(vm) {
@@ -106,7 +110,9 @@ fun Chup(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
                     }
                 },
-                actions = { TextButton(onClick = khiXemKetQua) { Text("Kết quả (${vm.soBai})") } },
+                actions = {
+                    TextButton(onClick = khiXemKetQua, enabled = !ban) { Text("Kết quả (${vm.soBai})") }
+                },
             )
         },
     ) { le ->
@@ -118,8 +124,8 @@ fun Chup(
             Surface(shadowElevation = 8.dp) {
                 Column(Modifier.navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     KhungKetQua(vm.ketQua, coQuyenCamera)
-                    HangNut(mayAnh, tienDo != null, { chonAnh.launch(arrayOf("image/jpeg", "image/png")) }) {
-                        mayAnh?.let { chupAnh(context, it, vm) }
+                    HangNut(mayAnh, ban, sanSang, { chonAnh.launch(arrayOf("image/jpeg", "image/png")) }) {
+                        mayAnh?.let { vm.chup(context.cacheDir, mayChup(context, it)) }
                     }
                 }
             }
@@ -218,21 +224,23 @@ fun TomTatBai(bai: Bai) {
 }
 
 @Composable
-private fun HangNut(mayAnh: LifecycleCameraController?, dangCham: Boolean, khiChonAnh: () -> Unit, khiChup: () -> Unit) {
+private fun HangNut(
+    mayAnh: LifecycleCameraController?, ban: Boolean, sanSang: Boolean, khiChonAnh: () -> Unit, khiChup: () -> Unit,
+) {
     if (mayAnh == null) {
-        OutlinedButton(khiChonAnh, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !dangCham) {
+        OutlinedButton(khiChonAnh, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !ban) {
             Text("Chọn ảnh có sẵn")
         }
         return
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(khiChonAnh, Modifier.weight(1f), enabled = !dangCham) {
+        TextButton(khiChonAnh, Modifier.weight(1f), enabled = !ban) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(painterResource(R.drawable.ic_anh), contentDescription = null)
                 Text("Chọn ảnh có sẵn", textAlign = TextAlign.Center)
             }
         }
-        NutChup(!dangCham, khiChup)
+        NutChup(sanSang && !ban, khiChup)
         NutDen(mayAnh, Modifier.weight(1f))
     }
 }

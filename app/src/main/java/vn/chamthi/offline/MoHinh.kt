@@ -38,6 +38,12 @@ data class KetQuaTao(
     @SerialName("so_hs") val soHocSinh: Int,
 )
 
+/** Các chỗ máy đọc chưa chắc mà người chấm chưa xác nhận. */
+@Serializable
+data class NghiNgo(@SerialName("mo") val khongRo: List<String>, @SerialName("khac") val docKhac: List<String>) {
+    val co: Boolean get() = khongRo.isNotEmpty() || docKhac.isNotEmpty()
+}
+
 @Serializable
 data class Bai(
     val id: String,
@@ -58,6 +64,7 @@ data class Bai(
     @SerialName("TrangThai") val trangThai: String,
     @SerialName("GhiChu") val ghiChu: String,
     @SerialName("FilePath") val fileAnh: String,
+    @SerialName("nghi_ngo") val nghiNgo: NghiNgo,
 ) {
     /** false nghĩa là bài cần người chấm xem lại. */
     val dat: Boolean get() = trangThai == "OK"

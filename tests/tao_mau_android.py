@@ -28,6 +28,9 @@ def main():
     ghi_anh(DICH / "em_2.jpg", chup_gia(ve_phieu(sbd="12345679"), nhieu=0))
     ghi_anh(DICH / "mo_sbd.jpg", chup_gia(ve_phieu(sbd="1234 678"), nhieu=0))
     ghi_anh(DICH / "thieu_goc.jpg", chup[600:, 500:])
+    loa = ve_phieu()
+    loa[2130:2820, 1400:1610] = 252  # lóa mất các ô câu 5 Phần III
+    ghi_anh(DICH / "loa.jpg", chup_gia(loa, nhieu=0))
 
     dung = P1 + P2 + P3
     excel("dap_an.xlsx", ten_cot(), [MA_DE, *dung], ["0103", "A", *dung[1:]])

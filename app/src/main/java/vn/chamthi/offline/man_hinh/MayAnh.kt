@@ -2,6 +2,7 @@ package vn.chamthi.offline.man_hinh
 
 import android.content.Context
 import android.util.Size
+import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
@@ -21,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,10 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.concurrent.ExecutionException
 import vn.chamthi.offline.R
 
 /** Tỷ lệ rộng/cao của phiếu tính cả lề, như ảnh chuẩn hóa 2120x2920 bên Python. */
@@ -120,19 +119,34 @@ fun NutDen(mayAnh: LifecycleCameraController, modifier: Modifier = Modifier) {
     }
 }
 
-fun chupAnh(context: Context, mayAnh: LifecycleCameraController, vm: ChupViewModel) {
-    val luc = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
-    val tep = File(context.cacheDir, "nhap/chup_$luc.jpg").apply { parentFile!!.mkdirs() }
+/** false cho tới khi camera mở xong; bấm chụp trước lúc đó sẽ hỏng. */
+@Composable
+fun nhoSanSang(mayAnh: LifecycleCameraController, khiHong: () -> Unit): Boolean {
+    val context = LocalContext.current
+    var sanSang by remember(mayAnh) { mutableStateOf(false) }
+    LaunchedEffect(mayAnh) {
+        val mo = mayAnh.initializationFuture
+        mo.addListener({
+            try {
+                mo.get()
+                sanSang = mayAnh.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
+            } catch (_: ExecutionException) {
+                sanSang = false
+            }
+            if (!sanSang) khiHong()
+        }, ContextCompat.getMainExecutor(context))
+    }
+    return sanSang
+}
+
+fun mayChup(context: Context, mayAnh: LifecycleCameraController) = MayChup { tep, xong ->
     mayAnh.takePicture(
         ImageCapture.OutputFileOptions.Builder(tep).build(),
         ContextCompat.getMainExecutor(context),
         object : ImageCapture.OnImageSavedCallback {
-            override fun onImageSaved(kq: ImageCapture.OutputFileResults) = vm.xuLyAnh(listOf(tep))
+            override fun onImageSaved(kq: ImageCapture.OutputFileResults) = xong(true)
 
-            override fun onError(loi: ImageCaptureException) {
-                tep.delete()
-                vm.baoLoi("Không chụp được ảnh. Hãy thử lại.")
-            }
+            override fun onError(loi: ImageCaptureException) = xong(false)
         },
     )
 }

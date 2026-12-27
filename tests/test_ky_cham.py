@@ -286,3 +286,43 @@ def test_cat_anh_sbd_de_doi_chieu(goc, ky, anh, tmp_path):
 def test_cat_anh_cua_bai_khong_co(goc, ky, tmp_path):
     with pytest.raises(ValueError, match="Không tìm thấy bài"):
         ky_cham.cat_anh_sbd(goc, ky, "../../x", str(tmp_path / "x.jpg"))
+
+
+def test_xoa_bai(goc, ky, anh):
+    a = ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]
+    b = ky_cham.cham_anh(goc, ky, anh["em_2"])["bai"]
+    ky_cham.xoa_bai(goc, ky, a["id"])
+    assert [x["id"] for x in ky_cham.danh_sach_bai(goc, ky)] == [b["id"]]
+    assert not os.path.exists(a["FilePath"]) and os.path.exists(b["FilePath"])
+    with pytest.raises(ValueError, match="Không tìm thấy bài"):
+        ky_cham.xoa_bai(goc, ky, a["id"])
+
+
+def test_xoa_bai_cu_thi_bai_dang_cho_duoc_luu(goc, ky, anh):
+    cu = ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]
+    moi = ky_cham.cham_anh(goc, ky, anh["sai_1"])["bai"]
+    ky_cham.xoa_bai(goc, ky, cu["id"])
+    assert ky_cham.danh_sach_cho(goc, ky) == []
+    assert [x["id"] for x in ky_cham.danh_sach_bai(goc, ky)] == [moi["id"]]
+
+
+def test_sua_sbd_van_giu_nghi_ngo_ve_cau_tra_loi(goc, ky, anh):
+    """Sửa số báo danh không có nghĩa là người chấm đã xem các câu đọc chưa chắc."""
+    b = ky_cham.cham_anh(goc, ky, anh["scan"])["bai"]
+    cau = b["GhiChu"]
+    assert "III." in cau
+    b = ky_cham.sua_bai(goc, ky, b["id"], SBD_2, MA_DE)
+    assert (b["TrangThai"], b["GhiChu"]) == ("CẦN KIỂM TRA", f"Đã sửa thủ công trên phần mềm; {cau}")
+    # Lưu mà không đổi gì là xác nhận đã đối chiếu.
+    b = ky_cham.sua_bai(goc, ky, b["id"], SBD_2, MA_DE)
+    assert (b["TrangThai"], b["GhiChu"]) == ("OK", "Đã đối chiếu với phiếu")
+    assert ky_cham.sua_bai(goc, ky, b["id"], SBD, MA_DE)["TrangThai"] == "OK"
+
+
+def test_sua_sbd_thi_het_nghi_ngo_ve_sbd(goc, ky, tmp_path):
+    phieu = ve_phieu()
+    phieu[LE + 260:LE + 830, LE + 1390:LE + 1725] = 252  # lóa mất vùng số báo danh
+    b = ky_cham.cham_anh(goc, ky, ghi_anh(tmp_path / "a.jpg", chup_gia(phieu, rong=2250, cao=3000)))["bai"]
+    assert "Không thấy rõ ô tròn ở SBD" in b["GhiChu"]
+    b = ky_cham.sua_bai(goc, ky, b["id"], SBD, MA_DE)
+    assert (b["TrangThai"], b["GhiChu"]) == ("OK", "Đã sửa thủ công trên phần mềm")

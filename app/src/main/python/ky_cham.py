@@ -166,21 +166,20 @@ def _doc_phieu(ky, tep, bw_mode):
 
 
 def _o_khong_ro(ky, o_mo):
-    """Câu báo nếu có vùng cần đọc mà không thấy rõ ô tròn (lóa sáng, mờ, bị che)."""
+    """Các phần cần đọc mà không thấy rõ ô tròn (lóa sáng, mờ, bị che)."""
     ch = ky["cau_hinh"]
-    can_doc = {"sbd": "SBD", "made": "Mã đề"}
+    can_doc = {"sbd": "SBD", "made": "mã đề"}
     can_doc.update({f"p1_{i}": "Phần I" for i in range(-(-ch["p1_count"] // 10))})
     can_doc.update({f"p2_{i}": "Phần II" for i in range(ch["p2_count"])})
     can_doc.update({f"p3_{i}": "Phần III" for i in range(ch["p3_count"])})
-    cho = sorted({can_doc[v] for v in o_mo if v in can_doc})
-    return f"Không thấy rõ ô tròn ở {', '.join(cho)}, hãy so với phiếu" if cho else ""
+    return sorted({can_doc[v] for v in o_mo if v in can_doc})
 
 
 def _doc_khac_sau_khi_can(ky, kq, chuan, dich):
     """Ảnh scan được chấm y như bản Windows. Nhưng lõi đọc lệch tâm ô vài phần mười mm nên có thể sót ô đã
-    tô; đọc lại trên bản đã căn, nếu khác thì báo để người chấm xem."""
+    tô; đọc lại trên bản đã căn, trả các chỗ khác nhau để người chấm xem."""
     if not chuan.la_scan:
-        return ""
+        return []
     tam = dich + ".tam"
     try:
         ghi_file(tam, nen_jpeg(chuan.ban_can))
@@ -192,7 +191,18 @@ def _doc_khac_sau_khi_can(ky, kq, chuan, dich):
     khac += [f"I.{i + 1}" for i, (a, b) in enumerate(zip(kq["P1"], lai["P1"])) if a != b]
     khac += [f"II.{i // 4 + 1}{'abcd'[i % 4]}" for i, (a, b) in enumerate(zip(kq["P2"], lai["P2"])) if a != b]
     khac += [f"III.{i + 1} (có thể là {b or 'bỏ trống'})" for i, (a, b) in enumerate(zip(kq["P3"], lai["P3"])) if a != b]
-    return f"Đọc chưa chắc: {', '.join(khac)}, hãy so với phiếu" if khac else ""
+    return khac
+
+
+def _ghi_trang_thai(bai, trang_thai, ghi_chu):
+    """Đặt trạng thái và ghi chú, kèm các chỗ máy đọc chưa chắc còn trong bai["nghi_ngo"]."""
+    mo, khac = bai["nghi_ngo"]["mo"], bai["nghi_ngo"]["khac"]
+    if mo:
+        ghi_chu = [*ghi_chu, f"Không thấy rõ ô tròn ở {', '.join(mo)}, hãy so với phiếu"]
+    if khac:
+        ghi_chu = [*ghi_chu, f"Đọc chưa chắc: {', '.join(khac)}, hãy so với phiếu"]
+    bai["TrangThai"] = CAN_KIEM_TRA if mo or khac else trang_thai
+    bai["GhiChu"] = "; ".join(filter(None, ghi_chu))
 
 
 def cham_anh(goc, ky_id, anh, giam=1):
@@ -210,19 +220,16 @@ def cham_anh(goc, ky_id, anh, giam=1):
         hs = _tra_hoc_sinh(ky, kq["SBD"])
         ghi_chu = [kq["GhiChu"]]
         trang_thai = kq["TrangThai"]
-        for nghi_ngo in (_o_khong_ro(ky, chuan.o_mo), _doc_khac_sau_khi_can(ky, kq, chuan, dich)):
-            if nghi_ngo:
-                ghi_chu.append(nghi_ngo)
-                trang_thai = CAN_KIEM_TRA
         if ky["hoc_sinh"] and _sbd_ro(kq["SBD"]) and not hs["HoTen"]:
             ghi_chu.append(f"SBD '{kq['SBD']}' không có trong danh sách HS")
             trang_thai = CAN_KIEM_TRA
         bai = {
             "id": bai_id, "SBD": kq["SBD"], **hs, "MaDe": kq["MaDe"],
-            "TrangThai": trang_thai, "GhiChu": "; ".join(filter(None, ghi_chu)),
             "TenFile": os.path.basename(anh),
             "P1_Ans": kq["P1"], "P2_Ans": kq["P2"], "P3_Ans": kq["P3"],
+            "nghi_ngo": {"mo": _o_khong_ro(ky, chuan.o_mo), "khac": _doc_khac_sau_khi_can(ky, kq, chuan, dich)},
         }
+        _ghi_trang_thai(bai, trang_thai, ghi_chu)
         bai.update(_diem(ky, bai, bai["MaDe"]))
 
         cu = _bai_cu(ky, bai["SBD"])
@@ -302,14 +309,32 @@ def sua_bai(goc, ky_id, bai_id, sbd, ma_de):
     if ma_de not in ky["dap_an"]:
         raise ValueError(f"Mã đề '{ma_de}' chưa có trong file đáp án.")
 
+    nghi_ngo = bai["nghi_ngo"]
+    if (sbd, ma_de) == (bai["SBD"], bai["MaDe"]) and any(nghi_ngo.values()):
+        ghi_chu, con_lai = ["Đã đối chiếu với phiếu"], {k: [] for k in nghi_ngo}
+    else:  # sửa số báo danh, mã đề chưa có nghĩa là đã xem các câu trả lời
+        ghi_chu = ["Đã sửa thủ công trên phần mềm"]
+        con_lai = {k: [cho for cho in v if cho not in ("SBD", "mã đề")] for k, v in nghi_ngo.items()}
+    trang_thai = "OK"
     hs = _tra_hoc_sinh(ky, sbd)
-    bai.update({"SBD": sbd, **hs, "MaDe": ma_de, "TrangThai": "OK", "GhiChu": "Đã sửa thủ công trên phần mềm"})
     if ky["hoc_sinh"] and not hs["HoTen"]:
-        bai["TrangThai"] = CAN_KIEM_TRA
-        bai["GhiChu"] += f"; SBD '{sbd}' không có trong danh sách HS"
+        trang_thai = CAN_KIEM_TRA
+        ghi_chu.append(f"SBD '{sbd}' không có trong danh sách HS")
+    bai.update({"SBD": sbd, **hs, "MaDe": ma_de, "nghi_ngo": con_lai})
+    _ghi_trang_thai(bai, trang_thai, ghi_chu)
     bai.update(_diem(ky, bai, ma_de))
     _ghi(goc, ky)
     return _mot_bai(goc, ky, bai_id)
+
+
+def xoa_bai(goc, ky_id, bai_id):
+    ky = _doc(goc, ky_id)
+    con_lai = [b for b in ky["bai"] if b["id"] != bai_id]
+    if len(con_lai) == len(ky["bai"]):
+        raise ValueError("Không tìm thấy bài này.")
+    ky["bai"] = con_lai
+    _ghi(goc, ky)
+    _xoa_anh(goc, ky_id, bai_id)
 
 
 def cat_anh_sbd(goc, ky_id, bai_id, dich):

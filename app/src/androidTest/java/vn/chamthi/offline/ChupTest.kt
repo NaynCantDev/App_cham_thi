@@ -3,6 +3,7 @@ package vn.chamthi.offline
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -12,6 +13,7 @@ import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -19,6 +21,7 @@ import org.junit.runner.RunWith
 import vn.chamthi.offline.man_hinh.Chup
 import vn.chamthi.offline.man_hinh.ChupViewModel
 import vn.chamthi.offline.man_hinh.GiaoDien
+import vn.chamthi.offline.man_hinh.MayChup
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -94,6 +97,45 @@ class ChupTest {
         man.onNodeWithText("hong.jpg", substring = true).assertIsDisplayed()
         man.waitUntil(CHO_LAU) { bai().size == 4 }
         assertFalse("ảnh tạm phải được xóa", hong.exists())
+    }
+
+    @Test
+    fun bamChupLienTiepKhongMatAnh() {
+        val daGoi = mutableListOf<Pair<File, (Boolean) -> Unit>>()
+        val may = MayChup { tep, xong -> daGoi += tep to xong }
+        man.runOnUiThread {
+            vm.chup(ungDung.cacheDir, may)
+            vm.chup(ungDung.cacheDir, may) // ảnh trước chưa lưu xong
+        }
+        assertEquals(1, daGoi.size)
+        val (tep, xong) = daGoi.single()
+        mau("chup.jpg").copyTo(tep, overwrite = true)
+        man.runOnUiThread {
+            xong(true)
+            vm.chup(ungDung.cacheDir, may) // đang chấm
+        }
+        assertEquals(1, daGoi.size)
+        cho("Nguyễn Văn An")
+        man.runOnUiThread { vm.chup(ungDung.cacheDir, may) }
+        assertEquals(2, daGoi.size)
+        assertNotEquals(tep, daGoi[1].first)
+    }
+
+    @Test
+    fun cameraLoiThiBaoChuKhongVang() {
+        man.runOnUiThread { vm.chup(ungDung.cacheDir) { _, _ -> throw IllegalStateException("Camera not initialized.") } }
+        cho("Không chụp được ảnh. Hãy thử lại.")
+        man.runOnUiThread { vm.chup(ungDung.cacheDir) { _, xong -> xong(false) } }
+        cho("Không chụp được ảnh. Hãy thử lại.")
+        assertFalse(vm.dangChup)
+    }
+
+    @Test
+    fun dangChamThiChuaMoKetQua() {
+        vm.xuLyAnh(listOf(mau("chup.jpg"), mau("em_2.jpg")))
+        man.onNodeWithText("Kết quả", substring = true).assertIsNotEnabled()
+        cho("Đã chấm 2 ảnh")
+        man.onNodeWithText("Kết quả (2)").assertIsEnabled()
     }
 
     @Test
