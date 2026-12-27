@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.jpg binary
+*.xlsx binary
+# phai giong ban Windows tung byte
+app/src/main/python/omr_engine.py -text
