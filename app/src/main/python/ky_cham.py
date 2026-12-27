@@ -13,7 +13,7 @@ from datetime import datetime
 
 import cv2
 
-from anh_chup import AnhKhongDat, chuan_hoa_anh
+from anh_chup import AnhKhongDat, chuan_hoa_anh, ghi_file, nen_jpeg
 from du_lieu import (export_score_distribution, kiem_tra_dap_an, load_answer_keys, load_student_list,
                      normalize_sbd, xuat_bang_diem)
 from omr_engine import crop_header_preview, grade_sheet, rescore_from_answers
@@ -161,21 +161,59 @@ def _bai_cu(ky, sbd):
     return next((b for b in ky["bai"] if _sbd_ro(sbd) and b["SBD"] == sbd), None)
 
 
+def _doc_phieu(ky, tep, bw_mode):
+    return grade_sheet(tep, ky["dap_an"], 10.0, NGUONG_DO_DAM, bw_mode=bw_mode, **_tham_so_diem(ky))
+
+
+def _o_khong_ro(ky, o_mo):
+    """Câu báo nếu có vùng cần đọc mà không thấy rõ ô tròn (lóa sáng, mờ, bị che)."""
+    ch = ky["cau_hinh"]
+    can_doc = {"sbd": "SBD", "made": "Mã đề"}
+    can_doc.update({f"p1_{i}": "Phần I" for i in range(-(-ch["p1_count"] // 10))})
+    can_doc.update({f"p2_{i}": "Phần II" for i in range(ch["p2_count"])})
+    can_doc.update({f"p3_{i}": "Phần III" for i in range(ch["p3_count"])})
+    cho = sorted({can_doc[v] for v in o_mo if v in can_doc})
+    return f"Không thấy rõ ô tròn ở {', '.join(cho)}, hãy so với phiếu" if cho else ""
+
+
+def _doc_khac_sau_khi_can(ky, kq, chuan, dich):
+    """Ảnh scan được chấm y như bản Windows. Nhưng lõi đọc lệch tâm ô vài phần mười mm nên có thể sót ô đã
+    tô; đọc lại trên bản đã căn, nếu khác thì báo để người chấm xem."""
+    if not chuan.la_scan:
+        return ""
+    tam = dich + ".tam"
+    try:
+        ghi_file(tam, nen_jpeg(chuan.ban_can))
+        lai = _doc_phieu(ky, tam, False)
+    finally:
+        if os.path.exists(tam):
+            os.remove(tam)
+    khac = [ten for ten, k in (("SBD", "SBD"), ("mã đề", "MaDe")) if lai[k] != kq[k]]
+    khac += [f"I.{i + 1}" for i, (a, b) in enumerate(zip(kq["P1"], lai["P1"])) if a != b]
+    khac += [f"II.{i // 4 + 1}{'abcd'[i % 4]}" for i, (a, b) in enumerate(zip(kq["P2"], lai["P2"])) if a != b]
+    khac += [f"III.{i + 1} (có thể là {b or 'bỏ trống'})" for i, (a, b) in enumerate(zip(kq["P3"], lai["P3"])) if a != b]
+    return f"Đọc chưa chắc: {', '.join(khac)}, hãy so với phiếu" if khac else ""
+
+
 def cham_anh(goc, ky_id, anh, giam=1):
     ky = _doc(goc, ky_id)
     bai_id = uuid.uuid4().hex[:12]
     dich = _file_anh(goc, ky_id, bai_id)
     try:
-        chuan_hoa_anh(anh, dich, giam)
+        chuan = chuan_hoa_anh(anh, dich, giam)
     except AnhKhongDat as loi:
         return {"ket_qua": "TU_CHOI", "bai": None, "trung_voi": None, "ly_do": str(loi)}
 
     try:
-        kq = grade_sheet(dich, ky["dap_an"], 10.0, NGUONG_DO_DAM, bw_mode=ky["cau_hinh"]["bw_mode"],
-                         **_tham_so_diem(ky))
+        # Ảnh chụp đã được khử nền xám nên không cần chế độ photocopy, vốn dễ đọc ra ô không tô.
+        kq = _doc_phieu(ky, dich, ky["cau_hinh"]["bw_mode"] and chuan.la_scan)
         hs = _tra_hoc_sinh(ky, kq["SBD"])
         ghi_chu = [kq["GhiChu"]]
         trang_thai = kq["TrangThai"]
+        for nghi_ngo in (_o_khong_ro(ky, chuan.o_mo), _doc_khac_sau_khi_can(ky, kq, chuan, dich)):
+            if nghi_ngo:
+                ghi_chu.append(nghi_ngo)
+                trang_thai = CAN_KIEM_TRA
         if ky["hoc_sinh"] and _sbd_ro(kq["SBD"]) and not hs["HoTen"]:
             ghi_chu.append(f"SBD '{kq['SBD']}' không có trong danh sách HS")
             trang_thai = CAN_KIEM_TRA

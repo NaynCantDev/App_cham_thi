@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 
+import cv2
 import openpyxl
 import pytest
 
@@ -8,6 +9,7 @@ GOC = Path(__file__).resolve().parents[1]
 PY = GOC / "app" / "src" / "main" / "python"
 WIN = GOC.parent / "app_cham_thi"
 
+cv2.setNumThreads(1)  # pytest -n đã chạy song song theo tiến trình
 sys.path.insert(0, str(PY))
 sys.path.insert(0, str(GOC / "tests"))
 

@@ -1,4 +1,7 @@
-"""Vẽ phiếu trả lời giả theo đúng tọa độ của omr_engine và giả lập ảnh chụp điện thoại.
+"""Vẽ phiếu trả lời giả theo vị trí in đo trên phiếu thật và giả lập ảnh chụp điện thoại.
+
+Ô tròn in trên phiếu thật không nằm giữa ô mà omr_engine đọc (Phần I thấp hơn khoảng 16 px),
+nên phiếu giả cũng phải lệch y như vậy thì kiểm thử mới nói lên điều gì.
 
 Không dùng ảnh phiếu thật trong kiểm thử vì phiếu thật có thông tin học sinh.
 """
@@ -7,6 +10,7 @@ import numpy as np
 
 import omr_engine as omr
 from anh_chup import LE, MOC_GIUA_PHAI_Y, MOC_GIUA_TRAI_Y
+from o_tron import LUOI
 
 RONG, CAO = omr.TARGET_W + 2 * LE, omr.TARGET_H + 2 * LE
 NHAN_P3 = ["-", ",", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
@@ -17,25 +21,21 @@ P2 = list("DDDS" "DSDS" "DSSD" "SDDS")
 P3 = ["1,5", "21", "8", "-3", "5", "100"]
 
 
-def _tam(hop, cot, hang, so_cot, so_hang):
-    x1, y1, x2, y2 = hop
-    return (int(LE + x1 + (cot + 0.5) * (x2 - x1) / so_cot),
-            int(LE + y1 + (hang + 0.5) * (y2 - y1) / so_hang))
-
-
-def _luoi(anh, hop, so_cot, so_hang, to):
-    for c in range(so_cot):
-        for h in range(so_hang):
-            tam = _tam(hop, c, h, so_cot, so_hang)
-            cv2.circle(anh, tam, 14, 170, 1, cv2.LINE_AA)  # viền nhạt như phiếu thật đo được
-            if (c, h) in to:
-                cv2.circle(anh, tam, 15, 45, -1, cv2.LINE_AA)
+def _luoi(anh, ten, to, co_so=False):
+    luoi = LUOI[ten]
+    for c, h, x, y in luoi.cac_o():
+        tam = (int(round(LE + x)), int(round(LE + y)))
+        cv2.circle(anh, tam, 15, 170, 1, cv2.LINE_AA)  # viền nhạt như phiếu thật đo được
+        if co_so:  # vùng số báo danh và mã đề có số in trong ô và đường kẻ bảng
+            cv2.putText(anh, str(h), (tam[0] - 7, tam[1] + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.7, 190, 1, cv2.LINE_AA)
+            cv2.rectangle(anh, (tam[0] - 20, tam[1] - 29), (tam[0] + 20, tam[1] + 29), 170, 1)
+        if (c, h) in to:
+            cv2.circle(anh, tam, 15, 45, -1, cv2.LINE_AA)
 
 
 def ve_phieu(sbd=SBD, ma_de=MA_DE, p1=P1, p2=P2, p3=P3):
     """Phiếu phẳng, rộng RONG x CAO, tâm ô góc cách mép giấy LE điểm ảnh."""
     anh = np.full((CAO, RONG), 250, np.uint8)
-    r = omr.REGION_CONFIG
 
     def o_vuong(x, y, nua=20):
         cv2.rectangle(anh, (int(x - nua), int(y - nua)), (int(x + nua), int(y + nua)), 20, -1)
@@ -51,16 +51,13 @@ def ve_phieu(sbd=SBD, ma_de=MA_DE, p1=P1, p2=P2, p3=P3):
         y = LE + 255 + int((i + 0.5) * 58)
         cv2.rectangle(anh, (phai - 14, y - 6), (phai + 14, y + 6), 20, -1)
 
-    _luoi(anh, r["sbd"], 8, 10, {(c, int(s)) for c, s in enumerate(sbd) if s.isdigit()})
-    _luoi(anh, r["made"], 4, 10, {(c, int(s)) for c, s in enumerate(ma_de) if s.isdigit()})
-    for i, hop in enumerate(r["p1_cols"]):
-        to = {("ABCD".index(d), h) for h, d in enumerate(p1[i * 10:i * 10 + 10]) if d}
-        _luoi(anh, hop, 4, 10, to)
-    for i, hop in enumerate(r["p2_boxes"]):
-        _luoi(anh, hop, 2, 4, {("DS".index(d), h) for h, d in enumerate(p2[i * 4:i * 4 + 4]) if d})
-    for i, hop in enumerate(r["p3_boxes"]):
-        chu = p3[i] if i < len(p3) else ""
-        _luoi(anh, hop, 4, 12, {(c, NHAN_P3.index(k)) for c, k in enumerate(chu)})
+    _luoi(anh, "sbd", {(c, int(s)) for c, s in enumerate(sbd) if s.isdigit()}, co_so=True)
+    _luoi(anh, "made", {(c, int(s)) for c, s in enumerate(ma_de) if s.isdigit()}, co_so=True)
+    for i in range(4):
+        _luoi(anh, f"p1_{i}", {("ABCD".index(d), h) for h, d in enumerate(p1[i * 10:i * 10 + 10]) if d})
+        _luoi(anh, f"p2_{i}", {("DS".index(d), h) for h, d in enumerate(p2[i * 4:i * 4 + 4]) if d})
+    for i in range(6):
+        _luoi(anh, f"p3_{i}", {(c, NHAN_P3.index(k)) for c, k in enumerate(p3[i] if i < len(p3) else "")})
     return anh
 
 
@@ -87,6 +84,23 @@ def chup_gia(phieu, xoay=0, nen=40, bong=True, nghieng=0.05, rong=3000, cao=4000
     anh = cv2.GaussianBlur(np.clip(anh, 0, 255).astype(np.uint8), (3, 3), 0)
     quay = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
     return cv2.rotate(anh, quay[xoay]) if xoay else anh
+
+
+def cong(phieu, z_mm, kieu, may_cach=300):
+    """Phiếu phồng lên z_mm về phía máy ảnh đặt cách may_cach mm (phiếu thật: 2000 px ứng với 190 mm)."""
+    h, w = phieu.shape
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    u, v = np.clip((x - LE) / omr.TARGET_W, 0, 1), np.clip((y - LE) / omr.TARGET_H, 0, 1)
+    cao = {
+        "vong_ngang": np.sin(np.pi * u),
+        "vong_doc": np.sin(np.pi * v),
+        "gap_doi": 1 - np.abs(2 * v - 1),
+        "nua_duoi": np.where(v > 0.5, np.sin(np.pi * (2 * v - 1)), 0),
+        "goc": np.sin(np.pi * u) * np.sin(np.pi * v),
+    }[kieu] * z_mm
+    k = 1 - cao / may_cach
+    return cv2.remap(phieu, (w / 2 + (x - w / 2) * k).astype(np.float32),
+                     (h / 2 + (y - h / 2) * k).astype(np.float32), cv2.INTER_LINEAR, borderValue=250)
 
 
 def tren_ban_van_go(phieu):

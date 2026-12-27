@@ -1,14 +1,16 @@
 """Biến ảnh chụp bằng điện thoại thành ảnh giống ảnh scan để omr_engine đọc được.
 
 omr_engine.find_corner_markers chỉ xét đường viền ngoài cùng, nên khi phiếu nằm trên mặt bàn tối
-nó không thấy các ô góc nằm bên trong tờ giấy. Ở đây ta tự tìm góc, nắn phẳng, khử bóng, xoay
-đúng chiều. Ảnh scan sạch được giữ nguyên để điểm khớp với bản Windows.
+nó không thấy các ô góc nằm bên trong tờ giấy. Ở đây ta tự tìm góc, xoay đúng chiều, khử bóng rồi
+nắn phẳng theo chính các ô tròn (o_tron.py). Ảnh scan sạch được giữ nguyên để điểm khớp với bản Windows.
 """
 import itertools
+from collections import namedtuple
 
 import cv2
 import numpy as np
 
+import o_tron
 import omr_engine
 
 LE = 60  # lề trắng quanh tâm ô góc trong ảnh đã chuẩn hóa
@@ -38,6 +40,7 @@ _CO_GIAI_NEN = {
 _LOI = {
     "KHONG_DOC_DUOC": "Không đọc được file ảnh này.",
     "THIEU_GOC": "Không thấy đủ 4 góc phiếu. Hãy chụp lại.",
+    "CONG": "Phiếu bị cong hoặc nhăn. Hãy vuốt phẳng rồi chụp lại.",
 }
 
 
@@ -45,6 +48,11 @@ class AnhKhongDat(Exception):
     def __init__(self, ma):
         super().__init__(_LOI[ma])
         self.ma = ma
+
+
+# la_scan: file được giữ nguyên. o_mo: tên các vùng không thấy rõ ô tròn.
+# ban_can: với ảnh scan, bản đã căn từng ô, để đọc lại đối chiếu với cách đọc của bản Windows.
+KetQua = namedtuple("KetQua", "la_scan o_mo ban_can")
 
 
 def chuan_hoa_anh(nguon, dich, giam=1):
@@ -58,22 +66,33 @@ def chuan_hoa_anh(nguon, dich, giam=1):
         raise AnhKhongDat("KHONG_DOC_DUOC")
 
     o_den = _tim_o_den(gray)
-    if _la_anh_scan(gray, o_den):
-        du_lieu = goc_file if giam == 1 else _nen_jpeg(gray)
-    else:
+    goc = _goc_anh_scan(gray, o_den)
+    la_scan = goc is not None
+    if not la_scan:
         goc = _tim_bon_goc(o_den)
         if goc is None:
             raise AnhKhongDat("THIEU_GOC")
-        phang = _khu_bong(_nan_phang(gray, goc))
-        if not _loi_doc_thay_goc(phang):
-            raise AnhKhongDat("THIEU_GOC")
-        du_lieu = _nen_jpeg(phang)
 
+    try:
+        phang, o_mo = _nan_phang(gray, goc, o_den)
+    except o_tron.PhieuCong:
+        raise AnhKhongDat("CONG") from None
+    if not _loi_doc_thay_goc(phang):
+        raise AnhKhongDat("THIEU_GOC")
+
+    if la_scan:
+        ghi_file(dich, goc_file if giam == 1 else nen_jpeg(gray))
+        return KetQua(True, o_mo, phang)
+    ghi_file(dich, nen_jpeg(phang))
+    return KetQua(False, o_mo, None)
+
+
+def ghi_file(dich, du_lieu):
     with open(dich, "wb") as f:
         f.write(du_lieu.tobytes())
 
 
-def _nen_jpeg(anh):
+def nen_jpeg(anh):
     ok, du_lieu = cv2.imencode(".jpg", anh, [cv2.IMWRITE_JPEG_QUALITY, 92])
     if not ok:
         raise AnhKhongDat("KHONG_DOC_DUOC")
@@ -107,11 +126,17 @@ def _tim_o_den(gray):
     return np.float32(tam).reshape(-1, 2)
 
 
-def _khop_moc(goc, o_den):
-    """Số ô giữa mép khớp và tổng độ lệch, nếu 4 góc của phiếu là `goc` (TL, TR, BR, BL)."""
+def _ghep_moc(goc, o_den):
+    """Với 4 góc `goc` (TL, TR, BR, BL): phép chiếu M, ô vuông gần mỗi mốc giữa mép nhất và độ lệch."""
     M = cv2.getPerspectiveTransform(goc, _GOC_CHUAN)
     phang = cv2.perspectiveTransform(o_den[None], M)[0]
-    lech = np.linalg.norm(_MOC_GIUA[:, None] - phang[None], axis=2).min(axis=1)
+    cach = np.linalg.norm(_MOC_GIUA[:, None] - phang[None], axis=2)
+    return M, phang[cach.argmin(axis=1)], cach.min(axis=1)
+
+
+def _khop_moc(goc, o_den):
+    """Số ô giữa mép khớp và tổng độ lệch."""
+    lech = _ghep_moc(goc, o_den)[2]
     khop = lech <= SAI_SO_MOC
     return int(khop.sum()), float(lech[khop].sum())
 
@@ -129,7 +154,7 @@ def _tim_bon_goc(o_den):
         if len(set(bo)) < 4:
             continue
         tu_giac = o_den[list(bo)]
-        if not cv2.isContourConvex(tu_giac):
+        if not cv2.isContourConvex(tu_giac) or _bi_lat(tu_giac):
             continue
         for xoay in range(4):
             goc = np.roll(tu_giac, xoay, axis=0)
@@ -139,9 +164,18 @@ def _tim_bon_goc(o_den):
     return tot_nhat
 
 
-def _nan_phang(gray, goc):
-    M = cv2.getPerspectiveTransform(goc, _GOC_CHUAN + LE)
-    return cv2.warpPerspective(gray, M, (RONG, CAO), flags=cv2.INTER_LINEAR, borderValue=255)
+def _bi_lat(tu_giac):
+    """Bốn góc đi ngược chiều kim đồng hồ, tức là thấy phiếu như trong gương. Ảnh chụp thật không thể thế,
+    mà ô giữa hai mép gần như đối xứng nên _khop_moc không phân biệt được."""
+    x, y = tu_giac[:, 0], tu_giac[:, 1]
+    return float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)) <= 0
+
+
+def _nan_phang(gray, goc, o_den):
+    M, thay, lech = _ghep_moc(goc, o_den)
+    khop = lech <= SAI_SO_MOC
+    return o_tron.can_o(gray, M, np.vstack([_GOC_CHUAN, _MOC_GIUA[khop]]), np.vstack([_GOC_CHUAN, thay[khop]]),
+                        RONG, CAO, LE, _khu_bong)
 
 
 def _khu_bong(phang):
@@ -163,20 +197,25 @@ def _loi_doc_thay_goc(anh):
     return bool((lech <= SAI_SO_GOC).all())
 
 
-def _la_anh_scan(gray, o_den):
-    """Ảnh phẳng, đủ góc, đúng chiều và sáng đều: lõi gốc đọc thẳng được."""
+def _goc_anh_scan(gray, o_den):
+    """Bốn góc nếu ảnh phẳng, đủ góc, đúng chiều và sáng đều để lõi gốc đọc thẳng được; không thì None."""
     goc = omr_engine.find_corner_markers(gray)
     if goc is None or not len(o_den):
-        return False
+        return None
     tl, tr, br, bl = goc = omr_engine.order_points(goc)
     h, w = gray.shape
     tren, duoi = np.linalg.norm(tr - tl), np.linalg.norm(br - bl)
     trai, phai = np.linalg.norm(bl - tl), np.linalg.norm(br - tr)
     if min(tren, duoi) < 0.85 * w or min(trai, phai) < 0.85 * h:
-        return False
+        return None
     if abs(tren - duoi) > 0.02 * tren or abs(trai - phai) > 0.02 * trai:
-        return False
+        return None
     if _khop_moc(goc, o_den)[0] < SO_MOC_TOI_THIEU:
-        return False
+        return None
     sang = [np.percentile(o, 90) for hang in np.array_split(gray, 4) for o in np.array_split(hang, 4, axis=1)]
-    return min(sang) >= 0.88 * max(sang)
+    if min(sang) < 0.88 * max(sang):
+        return None
+    # Chụp thẳng, đủ sáng cũng qua được các điều kiện trên; giấy cong thì lộ ra ở vị trí ô tròn.
+    M = cv2.getPerspectiveTransform(goc, _GOC_CHUAN + LE)
+    phang = cv2.warpPerspective(gray, M, (RONG, CAO), flags=cv2.INTER_LINEAR, borderValue=255)
+    return goc if o_tron.phang(phang, LE) else None
