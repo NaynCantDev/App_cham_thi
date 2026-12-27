@@ -217,7 +217,6 @@ fun ChiTietBai(vm: ChiTietBaiViewModel, khiQuayLai: () -> Unit) {
                 DongDiem("Phần II", bai.dungP2, bai.diemP2)
                 DongDiem("Phần III", bai.dungP3, bai.diemP3)
             }
-            CauTraLoi(bai)
             OutlinedButton({ xemPhieu = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Xem cả phiếu") }
 
             Text("Sửa số báo danh, mã đề", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -231,6 +230,7 @@ fun ChiTietBai(vm: ChiTietBaiViewModel, khiQuayLai: () -> Unit) {
                 OSo("Số báo danh", vm.sbd, "sbd", Modifier.weight(3f), vm::nhapSbd)
                 OSo("Mã đề", vm.maDe, "ma_de", Modifier.weight(2f), vm::nhapMaDe)
             }
+            CauTraLoi(bai)
         }
     }
 }
