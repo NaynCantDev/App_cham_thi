@@ -128,6 +128,14 @@ class TaoKyTest {
     }
 
     @Test
+    fun nutTaoKyDocDuocBangTrinhDocManHinh() {
+        var daBam = false
+        man.setContent { GiaoDien { DanhSachKy(DanhSachKyViewModel(loi), khiMo = {}, khiTao = { daBam = true }) } }
+        man.onNodeWithContentDescription("Tạo kỳ chấm").performClick()
+        assertEquals(true, daBam)
+    }
+
+    @Test
     fun xoaKyPhaiXacNhan() {
         runBlocking { loi.taoKy("Kỳ cũ", TOAN, mau("dap_an.xlsx"), null) }
         val ds = DanhSachKyViewModel(loi)

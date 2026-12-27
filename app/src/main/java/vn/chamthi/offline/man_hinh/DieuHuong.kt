@@ -27,6 +27,14 @@ fun DieuHuong(loiCham: LoiCham) {
                 khiQuayLai = { dieuHuong.popBackStack() },
             )
         }
-        composable("ky/{id}/chup") { Text("") }
+        composable("ky/{id}/chup") { muc ->
+            val kyId = muc.arguments!!.getString("id")!!
+            ChupVoiQuyen(
+                viewModel { ChupViewModel(loiCham, kyId) },
+                khiXemKetQua = { dieuHuong.navigate("ky/$kyId/ket_qua") },
+                khiQuayLai = { dieuHuong.popBackStack() },
+            )
+        }
+        composable("ky/{id}/ket_qua") { Text("") }
     }
 }

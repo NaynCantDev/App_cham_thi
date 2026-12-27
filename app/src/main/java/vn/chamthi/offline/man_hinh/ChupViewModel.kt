@@ -1,0 +1,120 @@
+package vn.chamthi.offline.man_hinh
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import java.io.File
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import vn.chamthi.offline.Bai
+import vn.chamthi.offline.BaiCho
+import vn.chamthi.offline.CachXuLy
+import vn.chamthi.offline.KetQuaCham
+import vn.chamthi.offline.LoaiKetQua
+import vn.chamthi.offline.LoiCham
+import vn.chamthi.offline.LoiNghiepVu
+
+/** Thứ đang hiện ở khung kết quả dưới camera. */
+sealed interface KetQuaHien {
+    data class MotBai(val bai: Bai) : KetQuaHien
+    data class KhongDuoc(val lyDo: String) : KetQuaHien
+    data class NhieuAnh(val soDaCham: Int, val hong: List<AnhHong>) : KetQuaHien
+}
+
+data class AnhHong(val tenTep: String, val lyDo: String)
+
+data class TienDo(val thu: Int, val tong: Int)
+
+class ChupViewModel(private val loiCham: LoiCham, private val kyId: String) : ViewModel() {
+    var tenKy by mutableStateOf("")
+        private set
+    var soBai by mutableStateOf(0)
+        private set
+    var ketQua by mutableStateOf<KetQuaHien?>(null)
+        private set
+
+    /** Khác null khi đang chấm. */
+    var tienDo by mutableStateOf<TienDo?>(null)
+        private set
+
+    /** Các bài trùng số báo danh đang chờ người dùng quyết, hỏi lần lượt từ đầu danh sách. */
+    var cho by mutableStateOf<List<BaiCho>>(emptyList())
+        private set
+
+    private var viecCham: Job? = null
+
+    init {
+        taiLai()
+    }
+
+    fun taiLai() {
+        viewModelScope.launch { docLai() }
+    }
+
+    private suspend fun docLai() {
+        cho = loiCham.danhSachCho(kyId)
+        loiCham.danhSachKy().firstOrNull { it.id == kyId }?.let {
+            tenKy = it.ten
+            soBai = it.soBai
+        }
+    }
+
+    /** Chấm các ảnh theo thứ tự rồi xóa file tạm. Dùng cho cả ảnh vừa chụp lẫn ảnh nhập. */
+    fun xuLyAnh(tep: List<File>) = nhapAnh(tep.map { f -> suspend { f } })
+
+    /** Như [xuLyAnh] nhưng chỉ chép từng ảnh ra khi tới lượt, để nhập nhiều ảnh không đầy máy. */
+    fun nhapAnh(nguon: List<suspend () -> File>) {
+        if (nguon.isEmpty() || viecCham?.isActive == true) return
+        tienDo = TienDo(1, nguon.size)
+        ketQua = null
+        viecCham = viewModelScope.launch {
+            var daCham = 0
+            val hong = mutableListOf<AnhHong>()
+            var cuoi: KetQuaCham? = null
+            try {
+                nguon.forEachIndexed { i, lay ->
+                    tienDo = TienDo(i + 1, nguon.size)
+                    var tep: File? = null
+                    try {
+                        tep = lay()
+                        val kq = loiCham.chamAnh(kyId, tep)
+                        cuoi = kq
+                        if (kq.ketQua == LoaiKetQua.TU_CHOI) hong += AnhHong(tep.name, kq.lyDo) else daCham++
+                    } catch (e: LoiNghiepVu) {
+                        hong += AnhHong(tep?.name ?: "Ảnh thứ ${i + 1}", e.message!!)
+                    } finally {
+                        tep?.delete()
+                    }
+                }
+                ketQua = when {
+                    nguon.size > 1 -> KetQuaHien.NhieuAnh(daCham, hong)
+                    hong.isNotEmpty() -> KetQuaHien.KhongDuoc(hong[0].lyDo)
+                    cuoi?.ketQua == LoaiKetQua.DA_LUU -> cuoi?.bai?.let(KetQuaHien::MotBai)
+                    else -> null
+                }
+                docLai()
+            } finally {
+                tienDo = null
+            }
+        }
+    }
+
+    fun xuLyTrung(baiCho: BaiCho, cach: CachXuLy) {
+        cho = cho - baiCho
+        viewModelScope.launch {
+            val bai = try {
+                loiCham.xuLyTrung(kyId, baiCho.bai.id, cach)
+            } catch (_: LoiNghiepVu) {
+                null // đã xử lý rồi (bấm hai lần)
+            }
+            if (ketQua !is KetQuaHien.NhieuAnh) ketQua = bai?.let(KetQuaHien::MotBai)
+            docLai()
+        }
+    }
+
+    fun baoLoi(lyDo: String) {
+        ketQua = KetQuaHien.KhongDuoc(lyDo)
+    }
+}

@@ -89,7 +89,8 @@ fun DanhSachKy(vm: DanhSachKyViewModel, khiMo: (String) -> Unit, khiTao: () -> U
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = khiTao,
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                // Material xóa nhãn của phần chữ, nên tên nút phải đặt ở biểu tượng.
+                icon = { Icon(Icons.Filled.Add, contentDescription = "Tạo kỳ chấm") },
                 text = { Text("Tạo kỳ chấm") },
                 containerColor = MaterialTheme.colorScheme.primary,
             )
