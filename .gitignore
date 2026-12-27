@@ -1,0 +1,15 @@
+# du lieu hoc sinh, khoa ky, cau hinh rieng cua may
+mau_thu/
+khoa_ky/
+*.jks
+*.keystore
+local.properties
+*.apk
+# sinh ra khi build / chay thu
+.gradle/
+.kotlin/
+build/
+__pycache__/
+.pytest_cache/
+.superpowers/
+.idea/
