@@ -19,13 +19,20 @@ def nut(tep, ten):
     raise AssertionError(f"{tep.name} không có {ten}")
 
 
-def test_loi_giong_tung_byte():
-    assert (PY / "omr_engine.py").read_bytes() == (WIN / "omr_engine.py").read_bytes()
+@pytest.mark.parametrize("tep", ["omr_engine.py", "can_phieu.py", "xem_lai.py"])
+def test_loi_giong_tung_byte(tep):
+    assert (PY / tep).read_bytes() == (WIN / tep).read_bytes()
 
 
 @pytest.mark.parametrize("ten", [
-    "PRESETS", "normalize_sbd", "load_student_list", "parse_p2_score_map",
+    "normalize_sbd", "load_student_list", "parse_p2_score_map",
     "load_answer_keys", "export_score_distribution",
 ])
 def test_ma_chep_khong_lech(ten):
     assert ast.dump(nut(PY / "du_lieu.py", ten)) == ast.dump(nut(WIN / "app_cham_thi.py", ten))
+
+
+def test_mau_mon_khong_lech():
+    """Bản Windows có thêm mẫu cho phiếu TNMaker và QM25, điện thoại chỉ chấm phiếu mẫu Bộ."""
+    tren_may, win = (ast.literal_eval(nut(f, "PRESETS").value) for f in (PY / "du_lieu.py", WIN / "app_cham_thi.py"))
+    assert tren_may.items() <= win.items()

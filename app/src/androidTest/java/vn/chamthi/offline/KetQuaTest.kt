@@ -1,5 +1,8 @@
 package vn.chamthi.offline
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -7,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -34,6 +38,7 @@ import vn.chamthi.offline.man_hinh.ChiTietBaiViewModel
 import vn.chamthi.offline.man_hinh.GiaoDien
 import vn.chamthi.offline.man_hinh.KetQua
 import vn.chamthi.offline.man_hinh.KetQuaViewModel
+import vn.chamthi.offline.man_hinh.KhungNhin
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -54,8 +59,17 @@ class KetQuaTest {
         GiaoDien { KetQua(KetQuaViewModel(loi, ky, ungDung.cacheDir), khiMoBai = {}, khiQuayLai = {}) }
     }
 
-    private fun moChiTiet(baiId: String) = man.setContent {
-        GiaoDien { ChiTietBai(ChiTietBaiViewModel(loi, ky, baiId, ungDung.cacheDir), khiQuayLai = {}) }
+    private lateinit var vm: ChiTietBaiViewModel
+
+    private fun moChiTiet(baiId: String) {
+        vm = ChiTietBaiViewModel(loi, ky, baiId)
+        man.setContent { GiaoDien { ChiTietBai(vm, khiQuayLai = {}) } }
+    }
+
+    /** Chờ chỗ kế tiếp hiện ra và nhận chạm. */
+    private fun choSang(ten: String) {
+        cho(ten)
+        man.waitUntil(CHO_LAU) { !vm.dangLuu }
     }
 
     private fun cho(chu: String) = man.waitUntilAtLeastOneExists(hasText(chu, substring = true), CHO_LAU)
@@ -108,16 +122,130 @@ class KetQuaTest {
         assertEquals("ThongKe_PhoDiem_Thi thử 27-12.xlsx", runBlocking { vm.taoFile(LoaiXuat.PHO_DIEM) }.name)
     }
 
+    private fun mo(nhan: String) =
+        man.onNodeWithContentDescription(nhan).performScrollTo().assertIsDisplayed().performClick()
+
+    private fun baiLuu() = runBlocking { loi.danhSachBai(ky, "", false) }.single()
+
+    private fun chamLenPhieu(xPhieu: Float, yPhieu: Float) {
+        man.waitUntilAtLeastOneExists(hasContentDescription("Ảnh phiếu"), CHO_LAU)
+        man.onNodeWithContentDescription("Ảnh phiếu").performTouchInput {
+            click(KhungNhin.caPhieu(Size(width.toFloat(), height.toFloat()), Size(2000f, 2800f)).raMan(Offset(xPhieu, yPhieu)))
+        }
+    }
+
+    @Test
+    fun xemLaiTungChoToSaiRoiMoiCoDiem() {
+        val bai = cham("to_sai.jpg").single()
+        moChiTiet(bai.id)
+        cho("8.75")
+        cho("3 câu có dấu hiệu tô sai quy định")
+        man.onNodeWithText("Xem lại 3 chỗ").performClick()
+
+        cho("nghi tô 2 ô (A, B), chưa chấm")
+        man.onNodeWithText("Phần I câu 2").assertIsDisplayed()
+        man.onNodeWithText("Bỏ trống").assertDoesNotExist()
+        man.onNodeWithTag("chon_B").performClick()
+
+        choSang("Phần II câu 2a") // tự sang chỗ kế tiếp
+        man.onNodeWithTag("chon_D").performClick()
+
+        choSang("Phần III câu 5")
+        man.onNodeWithTag("gia_tri").performTextReplacement("5")
+        man.onNodeWithText("Lưu").performClick()
+
+        cho("Không còn chỗ nào cần xem")
+        man.onNodeWithText("10.00").assertIsDisplayed()
+        assertEquals("OK", baiLuu().trangThai)
+        man.onNodeWithContentDescription("Về bài làm").performClick()
+        cho("Sửa tay: P1.C2 trống→B, P2.C2a trống→Đ, P3.C5 trống→5")
+        man.onNodeWithText("Xem cả phiếu").assertIsDisplayed()
+    }
+
+    @Test
+    fun quyetDinhKhongTinhDiem() {
+        val bai = cham("to_sai.jpg").single()
+        moChiTiet(bai.id)
+        cho("Xem lại 3 chỗ")
+        man.onNodeWithText("Xem lại 3 chỗ").performClick()
+        for (ten in listOf("Phần I câu 2", "Phần II câu 2a", "Phần III câu 5")) {
+            choSang(ten)
+            man.onNodeWithText("Không tính điểm").performClick()
+        }
+        cho("Không còn chỗ nào cần xem")
+        assertEquals(8.75 to "OK", baiLuu().let { it.tongDiem to it.trangThai })
+    }
+
+    @Test
+    fun chamDupKhongQuyetDinhLuonCauKeTiep() {
+        val bai = cham("to_sai.jpg").single()
+        moChiTiet(bai.id)
+        cho("Xem lại 3 chỗ")
+        man.onNodeWithText("Xem lại 3 chỗ").performClick()
+        cho("Phần I câu 2")
+        man.onNodeWithText("Không tính điểm").performClick()
+        cho("Phần II câu 2a")
+        man.onNodeWithText("Không tính điểm").performClick() // cái chạm thứ hai, chưa kịp nhìn câu này
+        man.waitForIdle()
+        Thread.sleep(400)
+        assertEquals(2, baiLuu().soChuaCham)
+    }
+
+    @Test
+    fun chamVaoPhieuDeSuaCauMayDocChac() {
+        val bai = cham("chup.jpg").single()
+        moChiTiet(bai.id)
+        cho("Xem cả phiếu")
+        man.onNodeWithText("Xem cả phiếu").performClick()
+        chamLenPhieu(280f, 1029f) // giữa hàng câu 1 Phần I
+        cho("Đang tính: D")
+        man.onNodeWithText("Máy đọc đúng").assertDoesNotExist()
+        man.onNodeWithTag("chon_A").performClick()
+        cho("Đang tính: A (máy đọc: D)")
+        assertEquals(9.75, baiLuu().tongDiem, 0.0)
+    }
+
     @Test
     fun suaMaDeDoiDiemNgay() {
         val bai = cham("chup.jpg").single()
         moChiTiet(bai.id)
         cho("10.00")
-        man.onNodeWithTag("ma_de").performScrollTo().performTextReplacement("0103")
-        man.onNodeWithText("Lưu và tính lại điểm").performClick()
-        cho("Đã lưu, điểm mới 9.75")
-        man.onNodeWithText("Đã lưu, điểm mới 9.75").assertIsDisplayed() // không phải cuộn mới thấy
-        assertEquals(9.75, runBlocking { loi.danhSachBai(ky, "", false) }.single().tongDiem, 0.0)
+        mo("Mã đề: 0102")
+        man.onNodeWithTag("gia_tri").performTextReplacement("0103")
+        man.onNodeWithText("Lưu").performClick()
+        cho("Đang tính: 0103 (máy đọc: 0102)")
+        assertEquals(9.75, baiLuu().tongDiem, 0.0)
+    }
+
+    @Test
+    fun sbdConThieuSoThiPhaiNhapDu() {
+        val bai = cham("mo_sbd.jpg").single()
+        moChiTiet(bai.id)
+        cho("Xem lại 1 chỗ")
+        man.onNodeWithText("Xem lại 1 chỗ").performClick()
+        cho("Đang tính: 1234?678")
+        man.onNodeWithText("Máy đọc đúng").assertDoesNotExist()
+        man.onNodeWithText("Lưu").performClick()
+        cho("Số báo danh chỉ gồm chữ số, tối đa 8 số.")
+        man.onNodeWithTag("gia_tri").performTextReplacement("12345679")
+        man.onNodeWithText("Lưu").performClick()
+        cho("Không còn chỗ nào cần xem")
+        assertEquals("Trần Thị Bình", baiLuu().hoTen)
+    }
+
+    @Test
+    fun nutDauTruChoBanPhimKhongCo() {
+        val bai = cham("chup.jpg").single()
+        moChiTiet(bai.id)
+        cho("10.00")
+        mo("Phần III câu 4: -3")
+        man.onNodeWithText("+/−").performClick()
+        man.onNodeWithText("Lưu").performClick()
+        cho("Đang tính: 3 (máy đọc: -3)")
+        man.onNodeWithText("+/−").performClick()
+        man.onNodeWithText("Lưu").performClick()
+        cho("Đang tính: -3")
+        assertEquals(10.0, baiLuu().tongDiem, 0.0)
     }
 
     @Test
@@ -125,22 +253,22 @@ class KetQuaTest {
         val bai = cham("chup.jpg").single()
         moChiTiet(bai.id)
         cho("10.00")
-        assertEquals("1,5", bai.traLoiP3[0])
-        man.onNodeWithContentDescription("Phần I câu 1: ${bai.traLoiP1[0]}").performScrollTo().assertIsDisplayed()
-        man.onNodeWithContentDescription("Phần II câu 1: Đ Đ Đ S").performScrollTo().assertIsDisplayed()
-        man.onNodeWithContentDescription("Phần III câu 1: 1,5").performScrollTo().assertIsDisplayed()
+        for (nhan in listOf("Phần I câu 1: D", "Phần II câu 1a: Đ", "Phần II câu 1d: S", "Phần III câu 1: 1,5")) {
+            man.onNodeWithContentDescription(nhan).performScrollTo().assertIsDisplayed()
+        }
     }
 
     @Test
-    fun choMayDocKhongRoThiPhaiXacNhanDaXem() {
+    fun loaSangThiPhaiXemCaPhieu() {
         val bai = cham("loa.jpg").single()
         assertFalse(bai.dat)
         moChiTiet(bai.id)
         cho("Không thấy rõ ô tròn ở Phần III")
-        man.onNodeWithText("Đã xem phiếu, giữ kết quả này").performClick()
-        cho("Đã lưu")
-        assertEquals("Đã đối chiếu với phiếu", runBlocking { loi.danhSachBai(ky, "", false) }.single().ghiChu)
-        man.onNodeWithText("Lưu và tính lại điểm").assertIsDisplayed()
+        man.onNodeWithText("Xem lại", substring = true).performClick()
+        cho("Cả phiếu")
+        man.onNodeWithText("Đã xem cả phiếu").performClick()
+        man.waitUntilDoesNotExist(hasText("Đã xem cả phiếu"), CHO_LAU)
+        assertTrue(baiLuu().ghiChu, "Đã xem: cả phiếu" in baiLuu().ghiChu)
     }
 
     @Test
@@ -148,7 +276,7 @@ class KetQuaTest {
         val bai = cham("chup.jpg", "em_2.jpg").first()
         var daThoat = false
         man.setContent {
-            GiaoDien { ChiTietBai(ChiTietBaiViewModel(loi, ky, bai.id, ungDung.cacheDir), khiQuayLai = { daThoat = true }) }
+            GiaoDien { ChiTietBai(ChiTietBaiViewModel(loi, ky, bai.id), khiQuayLai = { daThoat = true }) }
         }
         cho("10.00")
         man.onNodeWithContentDescription("Xóa bài này").performClick()
@@ -191,9 +319,24 @@ class KetQuaTest {
         val bai = cham("chup.jpg").single()
         moChiTiet(bai.id)
         cho("10.00")
-        man.onNodeWithTag("ma_de").performScrollTo().performTextReplacement("7777")
-        man.onNodeWithText("Lưu và tính lại điểm").performClick()
-        cho("Mã đề '7777' chưa có trong file đáp án.")
-        assertEquals(bai, runBlocking { loi.danhSachBai(ky, "", false) }.single())
+        mo("Mã đề: 0102")
+        man.onNodeWithTag("gia_tri").performTextReplacement("7777")
+        man.onNodeWithText("Lưu").performClick()
+        cho("Mã đề '7777' chưa có trong file")
+        assertEquals(bai, baiLuu())
+    }
+
+    @Test
+    fun khungNhinKhongDePhieuRaKhoiMan() {
+        val ca = KhungNhin.caPhieu(Size(1000f, 1200f), Size(2000f, 2800f))
+        assertTrue(ca.laCaPhieu)
+        assertEquals(Offset(1000f - ca.raMan(Offset.Zero).x, 1200f), ca.raMan(Offset(2000f, 2800f)))
+        val to = ca.phong(4f, Offset(300f, 500f))
+        assertEquals(ca.raPhieu(Offset(300f, 500f)).x, to.raPhieu(Offset(300f, 500f)).x, 0.5f)
+        assertEquals(Offset.Zero, to.keo(Offset(1e6f, 1e6f)).raMan(Offset.Zero))
+        val cau = ca.den(Rect(112f, 1004f, 451f, 1053f))
+        assertTrue(cau.tiLe > 1.5f)
+        val giua = cau.raMan(Offset(281f, 1029f))
+        assertTrue("$giua", giua.x in 400f..600f && giua.y in 500f..700f)
     }
 }

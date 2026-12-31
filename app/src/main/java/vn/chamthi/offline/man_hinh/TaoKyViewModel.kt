@@ -23,6 +23,9 @@ import vn.chamthi.offline.TepDaChon
 
 private const val KHOA_BIEU_MAU = "bieu_mau"
 
+// Biểu mẫu đang gõ dở có thể do bản cũ lưu, còn ô mà bản này đã bỏ.
+private val json = Json { ignoreUnknownKeys = true }
+
 /** Ô nhập giữ nguyên chữ người dùng gõ; chỉ đổi sang số khi cần tính. */
 @Serializable
 data class BieuMau(
@@ -34,14 +37,13 @@ data class BieuMau(
     val diemP2: List<String> = listOf("0.1", "0.25", "0.5", "1"),
     val soCauP3: String = "6",
     val diemP3: String = "0.5",
-    val denTrang: Boolean = false,
     val dapAn: TepDaChon? = null,
     val danhSachHs: TepDaChon? = null,
 ) {
     /** null khi còn ô nhập chưa hợp lệ. */
     val cauHinh: CauHinh?
         get() {
-            mon.cauHinh?.let { return it.copy(denTrang = denTrang) }
+            mon.cauHinh?.let { return it }
             return CauHinh(
                 soCauP1 = soCau(soCauP1, SO_CAU_TOI_DA_P1) ?: return null,
                 diemP1 = diem(diemP1) ?: return null,
@@ -49,7 +51,6 @@ data class BieuMau(
                 diemP2 = diemP2.map { diem(it) ?: return null },
                 soCauP3 = soCau(soCauP3, SO_CAU_TOI_DA_P3) ?: return null,
                 diemP3 = diem(diemP3) ?: return null,
-                denTrang = denTrang,
             )
         }
 
@@ -65,7 +66,7 @@ fun diem(chu: String): Double? =
 
 class TaoKyViewModel(private val loiCham: LoiCham, private val nho: SavedStateHandle) : ViewModel() {
     private val trangThai = mutableStateOf(
-        nho.get<String>(KHOA_BIEU_MAU)?.let { Json.decodeFromString<BieuMau>(it) }
+        nho.get<String>(KHOA_BIEU_MAU)?.let { json.decodeFromString<BieuMau>(it) }
             ?: BieuMau(ten = "Kỳ chấm " + SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).format(Date())),
     )
 
@@ -75,7 +76,7 @@ class TaoKyViewModel(private val loiCham: LoiCham, private val nho: SavedStateHa
         set(moi) {
             trangThai.value = moi
             loi = null
-            nho[KHOA_BIEU_MAU] = Json.encodeToString(BieuMau.serializer(), moi)
+            nho[KHOA_BIEU_MAU] = json.encodeToString(BieuMau.serializer(), moi)
         }
 
     var loi by mutableStateOf<String?>(null)

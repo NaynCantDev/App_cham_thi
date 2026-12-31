@@ -31,13 +31,14 @@ class ChupTest {
     private val loi = loiChamTrong()
     private lateinit var ky: String
     private lateinit var vm: ChupViewModel
+    private var daMo: String? = null
 
     @Before
     fun moManHinhKhongCoCamera() {
         ky = runBlocking { loi.taoKy("Thi thử", TOAN, mau("dap_an.xlsx"), mau("hoc_sinh.xlsx")).id }
         vm = ChupViewModel(loi, ky)
         man.setContent {
-            GiaoDien { Chup(vm, coQuyenCamera = false, khiXinQuyen = {}, khiXemKetQua = {}, khiQuayLai = {}) }
+            GiaoDien { Chup(vm, coQuyenCamera = false, khiXinQuyen = {}, khiXemKetQua = {}, khiMoBai = { daMo = it }, khiQuayLai = {}) }
         }
     }
 
@@ -52,6 +53,22 @@ class ChupTest {
         man.onNodeWithText("10.00").assertIsDisplayed()
         man.onNodeWithText("Mã đề 0102", substring = true).assertIsDisplayed()
         man.onNodeWithText("Kết quả (1)").assertIsDisplayed()
+    }
+
+    @Test
+    fun cauToHaiOBaoNgayVaMoDuocBai() {
+        vm.xuLyAnh(listOf(mau("to_sai.jpg")))
+        cho("Chưa chấm 3 câu, điểm này là tạm tính")
+        man.onNodeWithText("8.75").assertIsDisplayed()
+        man.onNodeWithText("Xem lại bài này").performClick()
+        val id = bai().single().id
+        assertEquals(id, daMo)
+
+        // Sửa ở màn bài làm rồi quay lại thì điểm ở đây phải mới.
+        runBlocking { loi.datGiaTri(ky, id, loi.chiTiet(ky, id).conLai.first(), "B") }
+        vm.taiLai()
+        cho("9.00")
+        cho("Chưa chấm 2 câu")
     }
 
     @Test
@@ -94,6 +111,7 @@ class ChupTest {
         cho("Thay bài cũ")  // câu hỏi trùng để sau cùng
         man.onNodeWithText("Giữ cả hai").performClick()
         cho("Đã chấm 4 ảnh")
+        cho("1 bài cần kiểm tra")
         man.onNodeWithText("hong.jpg", substring = true).assertIsDisplayed()
         man.waitUntil(CHO_LAU) { bai().size == 4 }
         assertFalse("ảnh tạm phải được xóa", hong.exists())

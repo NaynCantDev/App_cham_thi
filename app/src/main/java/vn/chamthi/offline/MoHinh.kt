@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 const val SO_CAU_TOI_DA_P1 = 40
-const val SO_CAU_TOI_DA_P2 = 4
+const val SO_CAU_TOI_DA_P2 = 8
 const val SO_CAU_TOI_DA_P3 = 6
 
 /** Cấu trúc đề và thang điểm của một kỳ chấm. diemP2 là điểm khi đúng 1, 2, 3, 4 ý. */
@@ -16,7 +16,6 @@ data class CauHinh(
     @SerialName("p2_diem") val diemP2: List<Double>,
     @SerialName("p3_count") val soCauP3: Int,
     @SerialName("p3_weight") val diemP3: Double,
-    @SerialName("bw_mode") val denTrang: Boolean,
 ) {
     val diemToiDa: Double get() = soCauP1 * diemP1 + soCauP2 * diemP2.last() + soCauP3 * diemP3
 }
@@ -38,12 +37,6 @@ data class KetQuaTao(
     @SerialName("so_hs") val soHocSinh: Int,
 )
 
-/** Các chỗ máy đọc chưa chắc mà người chấm chưa xác nhận. */
-@Serializable
-data class NghiNgo(@SerialName("mo") val khongRo: List<String>, @SerialName("khac") val docKhac: List<String>) {
-    val co: Boolean get() = khongRo.isNotEmpty() || docKhac.isNotEmpty()
-}
-
 @Serializable
 data class Bai(
     val id: String,
@@ -64,13 +57,53 @@ data class Bai(
     @SerialName("TrangThai") val trangThai: String,
     @SerialName("GhiChu") val ghiChu: String,
     @SerialName("FilePath") val fileAnh: String,
-    @SerialName("nghi_ngo") val nghiNgo: NghiNgo,
+    /** Số câu tô sai quy định chưa được người chấm quyết định, nên điểm mới là tạm tính. */
+    @SerialName("SoChuaCham") val soChuaCham: Int,
+    @SerialName("TrungSBD") val trungSbd: Boolean,
 ) {
     /** false nghĩa là bài cần người chấm xem lại. */
     val dat: Boolean get() = trangThai == "OK"
 
     /** Bài chưa tra được họ tên thì gọi theo số báo danh. */
     val tenHien: String get() = hoTen.ifEmpty { "SBD $sbd" }
+}
+
+enum class Phan { CA_PHIEU, SBD, MADE, P1, P2, P3 }
+
+/** NGHI: chờ người chấm xem. DA_XEM: đã xem và giữ như máy đọc. */
+enum class TrangThaiCho { NGHI, DA_SUA, DA_XEM, DA_DOC }
+
+/** Một chỗ trên phiếu: số báo danh, mã đề, một câu, một ý Phần II, hoặc cả phiếu khi cảnh báo nói chung. */
+@Serializable
+data class Cho(
+    val phan: Phan,
+    val so: Int,
+    val ten: String,
+    @SerialName("gia_tri") val giaTri: String,
+    val hien: String,
+    @SerialName("trang_thai") val trangThai: TrangThaiCho,
+    @SerialName("ly_do") val lyDo: String,
+    @SerialName("chua_cham") val chuaCham: Boolean,
+    /** Máy đọc ra gì trước khi người chấm sửa; null khi chưa sửa. */
+    @SerialName("may_doc") val mayDoc: String?,
+    /** x1, y1, x2, y2 trên ảnh phiếu; null khi không biết nằm đâu. */
+    val khung: List<Float>?,
+) {
+    val nghi: Boolean get() = trangThai == TrangThaiCho.NGHI
+
+    fun cung(khac: Cho?): Boolean = khac != null && phan == khac.phan && so == khac.so
+}
+
+/** [oDaDoc] là x, y, bán kính của từng ô đang được tính là đã tô. */
+@Serializable
+data class ChiTiet(val bai: Bai, val cho: List<Cho>, @SerialName("o_da_doc") val oDaDoc: List<List<Float>>) {
+    val conLai: List<Cho> get() = cho.filter { it.nghi }
+
+    /** Chỗ nghi ngờ kế tiếp sau [cu] theo thứ tự trên phiếu, hết thì vòng lại từ đầu. */
+    fun nghiSau(cu: Cho?): Cho? {
+        val i = cho.indexOfFirst { it.cung(cu) }
+        return (cho.drop(i + 1) + cho.take(i + 1)).firstOrNull { it.nghi }
+    }
 }
 
 enum class LoaiKetQua { DA_LUU, TRUNG, TU_CHOI }

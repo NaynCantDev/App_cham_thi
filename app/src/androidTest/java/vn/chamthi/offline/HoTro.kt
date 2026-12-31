@@ -10,7 +10,6 @@ val TOAN = CauHinh(
     soCauP1 = 12, diemP1 = 0.25,
     soCauP2 = 4, diemP2 = listOf(0.1, 0.25, 0.5, 1.0),
     soCauP3 = 6, diemP3 = 0.5,
-    denTrang = false,
 )
 
 /** Chép file mẫu trong assets của bộ kiểm thử ra bộ nhớ tạm. */

@@ -23,7 +23,7 @@ import vn.chamthi.offline.LoiNghiepVu
 sealed interface KetQuaHien {
     data class MotBai(val bai: Bai) : KetQuaHien
     data class KhongDuoc(val lyDo: String) : KetQuaHien
-    data class NhieuAnh(val soDaCham: Int, val hong: List<AnhHong>) : KetQuaHien
+    data class NhieuAnh(val soDaCham: Int, val soCanXem: Int, val hong: List<AnhHong>) : KetQuaHien
 }
 
 data class AnhHong(val tenTep: String, val lyDo: String)
@@ -71,6 +71,10 @@ class ChupViewModel(private val loiCham: LoiCham, private val kyId: String) : Vi
             tenKy = it.ten
             soBai = it.soBai
         }
+        // Bài đang hiện có thể vừa được sửa hoặc xóa ở màn hình khác.
+        (ketQua as? KetQuaHien.MotBai)?.let { cu ->
+            ketQua = loiCham.danhSachBai(kyId, "", false).firstOrNull { it.id == cu.bai.id }?.let(KetQuaHien::MotBai)
+        }
     }
 
     /** Chụp rồi chấm ngay. Bấm khi ảnh trước chưa xong thì bỏ qua, để không có ảnh nào bị rơi mất. */
@@ -105,6 +109,7 @@ class ChupViewModel(private val loiCham: LoiCham, private val kyId: String) : Vi
         ketQua = null
         viecCham = viewModelScope.launch {
             var daCham = 0
+            var canXem = 0
             val hong = mutableListOf<AnhHong>()
             var cuoi: KetQuaCham? = null
             try {
@@ -116,6 +121,7 @@ class ChupViewModel(private val loiCham: LoiCham, private val kyId: String) : Vi
                         val kq = loiCham.chamAnh(kyId, tep)
                         cuoi = kq
                         if (kq.ketQua == LoaiKetQua.TU_CHOI) hong += AnhHong(tep.name, kq.lyDo) else daCham++
+                        if (kq.bai?.dat == false) canXem++
                     } catch (e: LoiNghiepVu) {
                         hong += AnhHong(tep?.name ?: "Ảnh thứ ${i + 1}", e.message!!)
                     } finally {
@@ -123,7 +129,7 @@ class ChupViewModel(private val loiCham: LoiCham, private val kyId: String) : Vi
                     }
                 }
                 ketQua = when {
-                    nguon.size > 1 -> KetQuaHien.NhieuAnh(daCham, hong)
+                    nguon.size > 1 -> KetQuaHien.NhieuAnh(daCham, canXem, hong)
                     hong.isNotEmpty() -> KetQuaHien.KhongDuoc(hong[0].lyDo)
                     cuoi?.ketQua == LoaiKetQua.DA_LUU -> cuoi?.bai?.let(KetQuaHien::MotBai)
                     else -> null

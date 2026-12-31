@@ -66,6 +66,7 @@ fun Chup(
     coQuyenCamera: Boolean,
     khiXinQuyen: () -> Unit,
     khiXemKetQua: () -> Unit,
+    khiMoBai: (String) -> Unit,
     khiQuayLai: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -123,7 +124,7 @@ fun Chup(
             }
             Surface(shadowElevation = 8.dp) {
                 Column(Modifier.navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    KhungKetQua(vm.ketQua, coQuyenCamera)
+                    KhungKetQua(vm.ketQua, coQuyenCamera, khiMoBai)
                     HangNut(mayAnh, ban, sanSang, { chonAnh.launch(arrayOf("image/jpeg", "image/png")) }) {
                         mayAnh?.let { vm.chup(context.cacheDir, mayChup(context, it)) }
                     }
@@ -163,7 +164,7 @@ private fun DangCham(tienDo: TienDo) {
 }
 
 @Composable
-private fun KhungKetQua(ketQua: KetQuaHien?, coQuyenCamera: Boolean) {
+private fun KhungKetQua(ketQua: KetQuaHien?, coQuyenCamera: Boolean, khiMoBai: (String) -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(min = 84.dp), Alignment.CenterStart) {
         when (ketQua) {
             null -> Text(
@@ -171,13 +172,19 @@ private fun KhungKetQua(ketQua: KetQuaHien?, coQuyenCamera: Boolean) {
                 else "Ảnh cần thấy đủ 4 ô vuông đen ở 4 góc phiếu.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            is KetQuaHien.MotBai -> TomTatBai(ketQua.bai)
+            is KetQuaHien.MotBai -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TomTatBai(ketQua.bai) { GhiChuCanXem(ketQua.bai) }
+                if (!ketQua.bai.dat) OutlinedButton({ khiMoBai(ketQua.bai.id) }, Modifier.fillMaxWidth()) { Text("Xem lại bài này") }
+            }
             is KetQuaHien.KhongDuoc -> KhungLoi(ketQua.lyDo)
             is KetQuaHien.NhieuAnh -> Column(
                 Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text("Đã chấm ${ketQua.soDaCham} ảnh", style = MaterialTheme.typography.titleMedium)
+                if (ketQua.soCanXem > 0) {
+                    Text("${ketQua.soCanXem} bài cần kiểm tra, mở Kết quả để xem lại.", color = MauTrangThaiHienTai.current.canXem)
+                }
                 if (ketQua.hong.isNotEmpty()) {
                     Text("${ketQua.hong.size} ảnh không chấm được:", color = MaterialTheme.colorScheme.error)
                     for (h in ketQua.hong) {
@@ -189,9 +196,21 @@ private fun KhungKetQua(ketQua: KetQuaHien?, coQuyenCamera: Boolean) {
     }
 }
 
+/** Vì sao bài này cần xem lại. Bài nhiều chỗ nghi ngờ thì chỉ hiện vài dòng đầu, đủ hết ở màn bài làm. */
+@Composable
+fun GhiChuCanXem(bai: Bai) {
+    if (bai.dat) return
+    val mau = MauTrangThaiHienTai.current
+    if (bai.soChuaCham > 0) Text(
+        "Chưa chấm ${bai.soChuaCham} câu, điểm này là tạm tính",
+        style = MaterialTheme.typography.bodyMedium, color = mau.canXem, fontWeight = FontWeight.SemiBold,
+    )
+    Text(bai.ghiChu, style = MaterialTheme.typography.bodySmall, color = mau.canXem, maxLines = 3, overflow = TextOverflow.Ellipsis)
+}
+
 /** Điểm lớn bên trái, người và mã đề bên phải: thứ cần liếc thấy ngay sau khi chụp. */
 @Composable
-fun TomTatBai(bai: Bai) {
+fun TomTatBai(bai: Bai, them: @Composable () -> Unit) {
     val mau = MauTrangThaiHienTai.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Surface(
@@ -218,7 +237,7 @@ fun TomTatBai(bai: Bai) {
                 "Mã đề ${bai.maDe}",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (!bai.dat) Text(bai.ghiChu, style = MaterialTheme.typography.bodySmall, color = mau.canXem)
+            them()
         }
     }
 }

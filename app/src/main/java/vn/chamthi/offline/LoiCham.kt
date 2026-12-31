@@ -52,14 +52,19 @@ class LoiCham(private val goc: File) {
     suspend fun danhSachBai(kyId: String, tim: String, chiCanKiemTra: Boolean): List<Bai> =
         goi("danh_sach_bai", ListSerializer(Bai.serializer()), kyId, tim, chiCanKiemTra)
 
-    suspend fun suaBai(kyId: String, baiId: String, sbd: String, maDe: String): Bai =
-        goi("sua_bai", Bai.serializer(), kyId, baiId, sbd, maDe)
+    /** Bài kèm từng chỗ trên phiếu, để xem lại và sửa. */
+    suspend fun chiTiet(kyId: String, baiId: String): ChiTiet =
+        goi("chi_tiet_bai", ChiTiet.serializer(), kyId, baiId)
+
+    /** Ghi đáp án, số báo danh hoặc mã đề do người chấm chọn rồi tính lại điểm. */
+    suspend fun datGiaTri(kyId: String, baiId: String, cho: Cho, giaTri: String): ChiTiet =
+        goi("dat_gia_tri", ChiTiet.serializer(), kyId, baiId, cho.phan.name, cho.so, giaTri)
+
+    /** Giữ như máy đọc; câu chưa chấm thì thành không tính điểm. */
+    suspend fun xacNhan(kyId: String, baiId: String, cho: Cho): ChiTiet =
+        goi("xac_nhan", ChiTiet.serializer(), kyId, baiId, cho.phan.name, cho.so)
 
     suspend fun xoaBai(kyId: String, baiId: String) = goiKhongKetQua("xoa_bai", kyId, baiId)
-
-    /** Ghi ra [dich] ảnh cắt vùng số báo danh và mã đề của một bài. */
-    suspend fun catAnhSbd(kyId: String, baiId: String, dich: File) =
-        goiKhongKetQua("cat_anh_sbd", kyId, baiId, dich.path)
 
     suspend fun xuat(kyId: String, loai: LoaiXuat, dich: File) =
         goiKhongKetQua("xuat", kyId, loai.name, dich.path)

@@ -35,5 +35,15 @@ def test_luong_chinh(tmp_path, file_dap_an):
     assert goi("danh_sach_ky", str(tmp_path))["du_lieu"][0]["so_bai"] == 1
 
 
+def test_xem_va_sua_tung_cau(tmp_path, file_dap_an):
+    ky = goi("tao_ky", str(tmp_path), "Kỳ", json.dumps(TOAN), file_dap_an(ma_de=[MA_DE]), None)["du_lieu"]["id"]
+    bai = goi("cham_anh", str(tmp_path), ky, ghi_anh(tmp_path / "a.jpg", ve_phieu(p1=[" "] * 12)), 1)["du_lieu"]["bai"]["id"]
+    ct = goi("chi_tiet_bai", str(tmp_path), ky, bai)["du_lieu"]
+    assert len(ct["cho"]) == 2 + 12 + 16 + 6
+    assert goi("dat_gia_tri", str(tmp_path), ky, bai, "P1", 0, "B")["du_lieu"]["bai"]["P1_Ans"][0] == "B"
+    assert goi("dat_gia_tri", str(tmp_path), ky, bai, "P1", 0, "E")["ok"] is False
+    assert goi("xac_nhan", str(tmp_path), ky, bai, "P1", 0)["ok"]
+
+
 def test_phien_ban():
     assert goi("phien_ban")["du_lieu"]["cv2"]

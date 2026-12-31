@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -67,9 +68,29 @@ class LoiChamTest {
         val ky = taoKy()
         val bai = loi.chamAnh(ky, mau("mo_sbd.jpg")).bai!!
         assertEquals("1234?678", bai.sbd)
-        val sua = loi.suaBai(ky, bai.id, "12345679", "0103")
+        val cho = loi.chiTiet(ky, bai.id).cho
+        loi.datGiaTri(ky, bai.id, cho.first { it.phan == Phan.SBD }, "12345679")
+        val sua = loi.datGiaTri(ky, bai.id, cho.first { it.phan == Phan.MADE }, "0103").bai
         assertEquals("Trần Thị Bình", sua.hoTen)
         assertEquals(9.75, sua.tongDiem, 0.0)
+    }
+
+    @Test
+    fun cauToSaiQuyDinhChuaCham() = runBlocking {
+        val ky = taoKy()
+        val bai = loi.chamAnh(ky, mau("to_sai.jpg")).bai!!
+        assertEquals(8.75, bai.tongDiem, 0.0)
+        assertEquals(3, bai.soChuaCham)
+        assertFalse(bai.dat)
+        val ct = loi.chiTiet(ky, bai.id)
+        assertEquals(listOf("Phần I câu 2", "Phần II câu 2a", "Phần III câu 5"), ct.conLai.map { it.ten })
+        assertEquals("nghi tô 2 ô (A, B), chưa chấm", ct.conLai[0].lyDo)
+        assertEquals(4, ct.conLai[0].khung!!.size)
+        for (cho in ct.conLai) loi.xacNhan(ky, bai.id, cho)
+        val xong = loi.danhSachBai(ky, "", false).single()
+        assertTrue(xong.dat)
+        assertEquals(8.75, xong.tongDiem, 0.0)
+        assertEquals("Không tính điểm: P1.C2, P2.C2a, P3.C5", xong.ghiChu)
     }
 
     @Test

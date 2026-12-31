@@ -6,7 +6,7 @@ import cv2
 import openpyxl
 from conftest import GOC, dap_an_mac_dinh, ten_cot  # noqa: F401  (conftest đặt sẵn sys.path)
 
-from phieu_gia import MA_DE, P1, P2, P3, SBD, chup_gia, ghi_anh, ve_phieu
+from phieu_gia import MA_DE, P1, P2, P3, SBD, cham_to, chup_gia, ghi_anh, ve_phieu
 
 DICH = GOC / "app" / "src" / "androidTest" / "assets"
 
@@ -31,6 +31,10 @@ def main():
     loa = ve_phieu()
     loa[2130:2820, 1400:1610] = 252  # lóa mất các ô câu 5 Phần III
     ghi_anh(DICH / "loa.jpg", chup_gia(loa, nhieu=0))
+    to_sai = ve_phieu()  # câu I.2 tô thêm A, ý II.2a tô cả hai, câu III.5 cột đầu tô thêm số 7
+    for vung, cot, hang in (("p1_0", 0, 1), ("p2_1", 1, 0), ("p3_4", 0, 9)):
+        cham_to(to_sai, vung, cot, hang)
+    ghi_anh(DICH / "to_sai.jpg", chup_gia(to_sai, nhieu=0))
 
     dung = P1 + P2 + P3
     excel("dap_an.xlsx", ten_cot(), [MA_DE, *dung], ["0103", "A", *dung[1:]])

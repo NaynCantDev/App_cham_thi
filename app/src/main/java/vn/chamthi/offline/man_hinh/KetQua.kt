@@ -84,6 +84,7 @@ fun KetQua(vm: KetQuaViewModel, khiMoBai: (String) -> Unit, khiQuayLai: () -> Un
 
     if (chonXuat) {
         ChonXuat(
+            vm.soCanXem, vm.soChuaCham,
             khiDong = { chonXuat = false },
             khiLuu = { loai ->
                 chonXuat = false
@@ -180,7 +181,7 @@ private fun DongBai(bai: Bai, khiMo: () -> Unit) {
                         .filter { it.isNotEmpty() }.joinToString(", "),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (!bai.dat) Text(bai.ghiChu, style = MaterialTheme.typography.bodySmall, color = mau.canXem)
+                GhiChuCanXem(bai)
             }
             Text(
                 hienDiem(bai.tongDiem), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
@@ -203,12 +204,17 @@ private fun Trong(tieuDe: String, goiY: String) {
 }
 
 @Composable
-private fun ChonXuat(khiDong: () -> Unit, khiLuu: (LoaiXuat) -> Unit, khiChiaSe: (LoaiXuat) -> Unit) {
+private fun ChonXuat(soCanXem: Int, soChuaCham: Int, khiDong: () -> Unit, khiLuu: (LoaiXuat) -> Unit, khiChiaSe: (LoaiXuat) -> Unit) {
     AlertDialog(
         onDismissRequest = khiDong,
         title = { Text("Xuất Excel") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                if (soCanXem > 0) Text(
+                    "Còn $soCanXem bài cần kiểm tra" + (if (soChuaCham > 0) ", $soChuaCham câu chưa chấm" else "") +
+                        ". Điểm các bài này là tạm tính.",
+                    color = MauTrangThaiHienTai.current.canXem,
+                )
                 MucXuat("Bảng điểm", "Điểm từng phần, câu trả lời và trạng thái của mọi bài", LoaiXuat.BANG_DIEM, khiLuu, khiChiaSe)
                 MucXuat("Phổ điểm", "Số học sinh theo từng mức điểm", LoaiXuat.PHO_DIEM, khiLuu, khiChiaSe)
             }

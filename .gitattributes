@@ -5,3 +5,5 @@
 *.xlsx binary
 # phai giong ban Windows tung byte
 app/src/main/python/omr_engine.py -text
+app/src/main/python/can_phieu.py -text
+app/src/main/python/xem_lai.py -text

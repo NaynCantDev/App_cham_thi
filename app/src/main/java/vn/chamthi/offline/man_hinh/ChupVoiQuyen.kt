@@ -22,7 +22,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 
 /** Màn hình chụp kèm việc xin quyền camera: hỏi một lần khi mở, sau đó chỉ hỏi khi bấm nút. */
 @Composable
-fun ChupVoiQuyen(vm: ChupViewModel, khiXemKetQua: () -> Unit, khiQuayLai: () -> Unit) {
+fun ChupVoiQuyen(vm: ChupViewModel, khiXemKetQua: () -> Unit, khiMoBai: (String) -> Unit, khiQuayLai: () -> Unit) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     var coQuyen by remember { mutableStateOf(context.coQuyenCamera()) }
@@ -52,7 +52,7 @@ fun ChupVoiQuyen(vm: ChupViewModel, khiXemKetQua: () -> Unit, khiQuayLai: () -> 
             bamNut = true
             xinQuyen.launch(Manifest.permission.CAMERA)
         },
-        khiXemKetQua = khiXemKetQua, khiQuayLai = khiQuayLai,
+        khiXemKetQua = khiXemKetQua, khiMoBai = khiMoBai, khiQuayLai = khiQuayLai,
     )
 }
 

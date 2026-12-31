@@ -21,6 +21,8 @@ class KetQuaViewModel(private val loiCham: LoiCham, private val kyId: String, pr
         private set
     var soCanXem by mutableStateOf(0)
         private set
+    var soChuaCham by mutableStateOf(0)
+        private set
 
     /** Các bài khớp ô tìm và bộ lọc; null khi chưa đọc xong lần đầu. */
     var bai by mutableStateOf<List<Bai>?>(null)
@@ -52,6 +54,7 @@ class KetQuaViewModel(private val loiCham: LoiCham, private val kyId: String, pr
             bai = if (tim.isBlank() && !chiCanXem) tatCa else loiCham.danhSachBai(kyId, tim, chiCanXem)
             tongSo = tatCa.size
             soCanXem = tatCa.count { !it.dat }
+            soChuaCham = tatCa.sumOf { it.soChuaCham }
             tenKy = docTenKy()
         }
     }

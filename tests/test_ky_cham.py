@@ -1,5 +1,7 @@
 import importlib
+import json
 import os
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -8,12 +10,10 @@ import pytest
 
 import ky_cham
 import omr_engine
-from anh_chup import LE
-from du_lieu import load_answer_keys
-from phieu_gia import MA_DE, P1, P2, P3, SBD, chup_gia, ghi_anh, ve_phieu
+from phieu_gia import LE, MA_DE, P1, P2, P2_8, P3, SBD, cham_to, chup_gia, ghi_anh, ve_phieu
 
 TOAN = {"p1_count": 12, "p1_weight": 0.25, "p2_count": 4, "p2_diem": [0.1, 0.25, 0.5, 1.0],
-        "p3_count": 6, "p3_weight": 0.5, "bw_mode": False}
+        "p3_count": 6, "p3_weight": 0.5}
 SBD_2 = "12345679"
 
 
@@ -23,7 +23,12 @@ def anh(tmp_path_factory):
     d = tmp_path_factory.mktemp("anh")
 
     def chup(ten, **kw):
-        return ghi_anh(d / ten, chup_gia(ve_phieu(**kw), rong=2250, cao=3000))
+        return ghi_anh(d / ten, chup_gia(ve_phieu(**kw)))
+
+    # Câu I.2 (đúng là B) tô thêm A, ý II.2a tô cả hai, câu III.5 cột đầu tô thêm số 7.
+    to_sai = ve_phieu()
+    for vung, cot, hang in (("p1_0", 0, 1), ("p2_1", 1, 0), ("p3_4", 0, 9)):
+        cham_to(to_sai, vung, cot, hang)
 
     return {
         "scan": ghi_anh(d / "scan.jpg", ve_phieu()),
@@ -32,6 +37,7 @@ def anh(tmp_path_factory):
         "em_2": chup("em2.jpg", sbd=SBD_2),
         "ma_la": chup("mala.jpg", ma_de="9999"),
         "mo_sbd": chup("mosbd.jpg", sbd="1234 678"),
+        "to_sai": ghi_anh(d / "tosai.jpg", chup_gia(to_sai)),
         "hong": ghi_anh(d / "hong.jpg", ve_phieu()[300:, 300:]),
     }
 
@@ -78,7 +84,7 @@ def test_dap_an_sai_khong_tao_ky(goc, file_dap_an):
     assert not os.path.isdir(os.path.join(goc, "ky")) or os.listdir(os.path.join(goc, "ky")) == []
 
 
-@pytest.mark.parametrize("khoa, gia_tri", [("p1_count", 41), ("p2_count", 5), ("p3_count", 7), ("p1_count", -1)])
+@pytest.mark.parametrize("khoa, gia_tri", [("p1_count", 41), ("p2_count", 9), ("p3_count", 7), ("p1_count", -1)])
 def test_so_cau_ngoai_gioi_han(goc, dap_an, khoa, gia_tri):
     with pytest.raises(ValueError, match="Số câu Phần"):
         ky_cham.tao_ky(goc, "Kỳ", TOAN | {khoa: gia_tri}, dap_an)
@@ -100,21 +106,191 @@ def test_cham_va_mo_lai(goc, ky, anh):
     assert os.path.isfile(b["FilePath"])
 
 
-def test_anh_scan_diem_bang_ban_windows_va_bao_cau_doc_chua_chac(goc, ky, anh, dap_an):
-    """Ô Phần III in lệch tâm nên lõi gốc sót vài ô đã tô: giữ điểm của bản Windows nhưng phải báo."""
+def test_anh_scan_cung_doc_dung(goc, ky, anh):
     b = ky_cham.cham_anh(goc, ky, anh["scan"])["bai"]
-    win = omr_engine.grade_sheet(anh["scan"], load_answer_keys(dap_an), fill_thresh=0.28)
-    assert (b["TongDiem"], b["P3_Ans"]) == (win["Diem"], win["P3"])
-    sai = [i for i in range(6) if win["P3"][i] != P3[i]]
-    assert sai, "phiếu giả phải tái hiện được việc sót ô"
-    assert b["TrangThai"] == "CẦN KIỂM TRA"
-    assert all(f"III.{i + 1} (có thể là {P3[i]})" in b["GhiChu"] for i in sai)
+    assert (b["TongDiem"], b["TrangThai"], b["P3_Ans"]) == (10.0, "OK", P3)
 
 
-def test_anh_scan_doc_chac_thi_khong_bao(goc, ky, tmp_path):
-    p3 = ["", "8", "", "", "", ""]  # ô ở cột đầu của câu 2 nằm trọn trong vùng đọc
-    b = ky_cham.cham_anh(goc, ky, ghi_anh(tmp_path / "s.jpg", ve_phieu(p3=p3)))["bai"]
-    assert (b["P3_Ans"], b["TrangThai"]) == (p3, "OK"), b["GhiChu"]
+def test_anh_luu_lai_la_phieu_phang(goc, ky, anh):
+    """Khung của từng câu tính theo ảnh 2000x2800, nên ảnh hiện trên điện thoại phải đúng cỡ đó."""
+    for ten in ("chup", "em_2"):
+        b = ky_cham.cham_anh(goc, ky, anh[ten])["bai"]
+        luu = cv2.imread(b["FilePath"], cv2.IMREAD_GRAYSCALE)
+        assert luu.shape == (2800, 2000)
+        assert omr_engine.grade_sheet(b["FilePath"], {}, fill_thresh=0.28)["P1"] == P1
+
+
+def test_tam_cau_phan_ii(goc, file_dap_an, tmp_path):
+    f = file_dap_an(p2=8, ma_de=[MA_DE], sua={(MA_DE, f"P2.{i // 4 + 1}{'abcd'[i % 4]}"): v for i, v in enumerate(P2_8)})
+    ky = ky_cham.tao_ky(goc, "Kỳ", TOAN | {"p2_count": 8}, f)["id"]
+    b = ky_cham.cham_anh(goc, ky, ghi_anh(tmp_path / "a.jpg", chup_gia(ve_phieu(p2=P2_8))))["bai"]
+    assert (b["P2_Ans"], b["Diem_P2"], b["P2_YDung"]) == (P2_8, 8.0, "32/32")
+
+
+# ---------------------------------------------------------------- tô sai quy định, xem lại, sửa
+
+def cho(ct, phan, so=0):
+    return next(c for c in ct["cho"] if (c["phan"], c["so"]) == (phan, so))
+
+
+def con_lai(ct):
+    return [(c["phan"], c["so"]) for c in ct["cho"] if c["trang_thai"] == "NGHI"]
+
+
+def test_cau_to_sai_chua_cham_va_bao_giao_vien(goc, ky, anh):
+    b = ky_cham.cham_anh(goc, ky, anh["to_sai"])["bai"]
+    assert (b["TongDiem"], b["TrangThai"], b["SoChuaCham"]) == (10 - 0.25 - 0.5 - 0.5, "CẦN KIỂM TRA", 3)
+    assert b["GhiChu"] == ("P1.C2: nghi tô 2 ô (A, B), chưa chấm; P2.C2a: nghi tô 2 ô (Đ, S), chưa chấm; "
+                           "P3.C5: cột 1 nghi tô 2 ô (5, 7), chưa chấm")
+    ct = ky_cham.chi_tiet_bai(goc, ky, b["id"])
+    assert ct["bai"] == b
+    assert con_lai(ct) == [("P1", 1), ("P2", 4), ("P3", 4)]
+    c = cho(ct, "P1", 1)
+    assert (c["ten"], c["gia_tri"], c["chua_cham"], c["ly_do"]) == (
+        "Phần I câu 2", "", True, "nghi tô 2 ô (A, B), chưa chấm")
+    x1, y1, x2, y2 = c["khung"]
+    assert x1 < 154 < x2 and y1 < 1078 < y2  # tâm ô A câu 2 trên phiếu 2000x2800
+
+
+def test_sua_tung_cau_thi_co_diem_va_luu_lai(goc, ky, anh):
+    b = ky_cham.cham_anh(goc, ky, anh["to_sai"])["bai"]
+    ct = ky_cham.dat_gia_tri(goc, ky, b["id"], "P1", 1, P1[1])
+    assert (ct["bai"]["TongDiem"], ct["bai"]["SoChuaCham"], con_lai(ct)) == (9.0, 2, [("P2", 4), ("P3", 4)])
+    assert (cho(ct, "P1", 1)["trang_thai"], cho(ct, "P1", 1)["may_doc"]) == ("DA_SUA", "trống")
+    importlib.reload(ky_cham)  # như khi mở lại ứng dụng
+    ky_cham.dat_gia_tri(goc, ky, b["id"], "P2", 4, P2[4])
+    ct = ky_cham.dat_gia_tri(goc, ky, b["id"], "P3", 4, P3[4])
+    assert (ct["bai"]["TongDiem"], ct["bai"]["TrangThai"], con_lai(ct)) == (10.0, "OK", [])
+    assert ky_cham.danh_sach_bai(goc, ky) == [ct["bai"]]
+
+
+def test_giao_vien_quyet_dinh_khong_tinh_diem(goc, ky, anh):
+    b = ky_cham.cham_anh(goc, ky, anh["to_sai"])["bai"]
+    for phan, so in (("P1", 1), ("P2", 4), ("P3", 4)):
+        ct = ky_cham.xac_nhan(goc, ky, b["id"], phan, so)
+    assert (ct["bai"]["TongDiem"], ct["bai"]["TrangThai"], ct["bai"]["SoChuaCham"]) == (8.75, "OK", 0)
+    assert ct["bai"]["GhiChu"] == "Không tính điểm: P1.C2, P2.C2a, P3.C5"
+    assert cho(ct, "P1", 1)["trang_thai"] == "DA_XEM"
+
+
+def test_sua_ca_cau_may_doc_chac(goc, ky, anh):
+    b = ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]
+    ct = ky_cham.dat_gia_tri(goc, ky, b["id"], "P1", 0, "A")
+    assert (ct["bai"]["TongDiem"], ct["bai"]["GhiChu"]) == (9.75, "Sửa tay: P1.C1 D→A")
+
+
+def test_o_da_doc_nam_dung_cho(goc, ky, anh):
+    ct = ky_cham.chi_tiet_bai(goc, ky, ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]["id"])
+    assert len(ct["o_da_doc"]) == 8 + 4 + 12 + 16
+    x, y, _ = ct["o_da_doc"][12]  # câu I.1, đáp án D
+    assert (x, y) == pytest.approx((154.7 + 3 * 84.6, 1028.9), abs=3)
+
+
+@pytest.mark.parametrize("phan, so, gia_tri, loi", [
+    ("P1", 0, "E", "không có lựa chọn"), ("P3", 0, "12345", "tối đa 4 ký tự"), ("P1", 12, "A", "Không có"),
+    ("MADE", 0, "7777", "7777"), ("SBD", 0, "", "Số báo danh"), ("SBD", 0, "12a45678", "Số báo danh"),
+    ("SBD", 0, "123456789", "Số báo danh"),
+])
+def test_gia_tri_sai_thi_giu_nguyen_bai(goc, ky, anh, phan, so, gia_tri, loi):
+    b = ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]
+    with pytest.raises(ValueError, match=loi):
+        ky_cham.dat_gia_tri(goc, ky, b["id"], phan, so, gia_tri)
+    assert ky_cham.danh_sach_bai(goc, ky) == [b]
+
+
+def test_bai_khong_co_thi_bao(goc, ky):
+    for ham, them in ((ky_cham.chi_tiet_bai, ()), (ky_cham.xac_nhan, ("P1", 0)), (ky_cham.dat_gia_tri, ("P1", 0, "A"))):
+        with pytest.raises(ValueError, match="Không tìm thấy bài"):
+            ham(goc, ky, "../../x", *them)
+
+
+def test_loa_sang_phai_xem_ca_phieu(goc, ky, tmp_path):
+    phieu = ve_phieu()
+    phieu[LE + 2070:LE + 2760, LE + 1340:LE + 1550] = 252  # lóa mất các ô câu 5 Phần III
+    b = ky_cham.cham_anh(goc, ky, ghi_anh(tmp_path / "a.jpg", chup_gia(phieu)))["bai"]
+    ct = ky_cham.chi_tiet_bai(goc, ky, b["id"])
+    assert "Không thấy rõ ô tròn ở Phần III" in cho(ct, "CA_PHIEU")["ly_do"]
+    assert cho(ct, "CA_PHIEU")["khung"] is None
+    ct = ky_cham.xac_nhan(goc, ky, b["id"], "CA_PHIEU", 0)
+    assert "CA_PHIEU" not in dict(con_lai(ct))
+
+
+# ---------------------------------------------------------------- dữ liệu của bản 1.0
+
+def lam_cu(goc, ky, bai_id, sua, anh_cu):
+    """Sửa một bài về đúng dạng bản 1.0 đã lưu."""
+    f = os.path.join(goc, "ky", ky, "ky.json")
+    with open(f, encoding="utf-8") as g:
+        d = json.load(g)
+    d["cau_hinh"]["bw_mode"] = False
+    b = next(b for b in d["bai"] if b["id"] == bai_id)
+    for k in ("NghiNgo", "MayDoc", "anh_phang"):
+        del b[k]
+    b.update({"nghi_ngo": {"mo": [], "khac": []}, **sua})
+    with open(f, "w", encoding="utf-8") as g:
+        json.dump(d, g, ensure_ascii=False)
+    ghi_anh(ky_cham.Path(goc, "ky", ky, "anh", bai_id + ".jpg"), anh_cu)
+
+
+def test_bai_1_0_da_xong_van_nguyen_diem_va_xem_duoc(goc, ky, anh):
+    b = ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]
+    lam_cu(goc, ky, b["id"], {"GhiChu": "Đã sửa thủ công trên phần mềm", "TongDiem": 9.5}, ve_phieu())
+    [cu] = ky_cham.danh_sach_bai(goc, ky)
+    assert (cu["TongDiem"], cu["TrangThai"], cu["GhiChu"]) == (9.5, "OK", "Đã sửa thủ công trên phần mềm")
+    ct = ky_cham.chi_tiet_bai(goc, ky, b["id"])
+    assert con_lai(ct) == [] and cho(ct, "P1", 1)["khung"]
+    assert cv2.imread(ct["bai"]["FilePath"]).shape[:2] == (2800, 2000)  # ảnh cũ có lề, nay nắn lại cho khớp khung
+    assert ky_cham.danh_sach_bai(goc, ky)[0]["TongDiem"] == 9.5
+
+
+def test_anh_chup_1_0_van_khop_khung_tung_cau(goc, ky, anh):
+    """anh_ban_1_0.jpg do chính mã bản 1.0 ghi ra từ một phiếu giả. Nó đã căn theo ô tròn sẵn, nắn lại thì lõi báo cong."""
+    b = ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]
+    lam_cu(goc, ky, b["id"], {}, cv2.imread(str(Path(__file__).parent / "anh_ban_1_0.jpg"), cv2.IMREAD_GRAYSCALE))
+    ct = ky_cham.chi_tiet_bai(goc, ky, b["id"])
+    phieu = cv2.imread(ct["bai"]["FilePath"], cv2.IMREAD_GRAYSCALE)
+    assert phieu.shape == (2800, 2000) and cho(ct, "P1", 1)["khung"] and len(ct["o_da_doc"]) == 40
+    for x, y, r in ct["o_da_doc"]:
+        assert phieu[int(y - r / 3):int(y + r / 3), int(x - r / 3):int(x + r / 3)].mean() < 110
+
+
+def test_bai_1_0_con_nghi_ngo_thi_tro_dung_cho(goc, ky, anh):
+    b = ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]
+    lam_cu(goc, ky, b["id"], {
+        "TrangThai": "CẦN KIỂM TRA", "P3_Ans": ["1,5", "21", "", "-3", "5", "100"],
+        "GhiChu": "Đã sửa thủ công trên phần mềm; SBD '1' không có trong danh sách HS; Không thấy rõ ô tròn ở Phần II, "
+                  "hãy so với phiếu; Đọc chưa chắc: I.2, II.3d, III.3 (có thể là 8), hãy so với phiếu",
+        "nghi_ngo": {"mo": ["Phần II"], "khac": ["I.2", "II.3d", "III.3 (có thể là 8)"]}}, ve_phieu())
+    ct = ky_cham.chi_tiet_bai(goc, ky, b["id"])
+    assert con_lai(ct) == [("CA_PHIEU", 0), ("SBD", 0), ("P1", 1), ("P2", 11), ("P3", 2)]
+    assert cho(ct, "P3", 2)["ly_do"] == "đọc chưa chắc (có thể là 8)"
+    ct = ky_cham.dat_gia_tri(goc, ky, b["id"], "P3", 2, "8")
+    assert con_lai(ct) == [("CA_PHIEU", 0), ("SBD", 0), ("P1", 1), ("P2", 11)]
+
+
+def test_bai_1_0_anh_khong_nan_lai_duoc_thi_van_mo(goc, ky, anh):
+    b = ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]
+    hong = np.full((2920, 2120), 200, np.uint8)
+    lam_cu(goc, ky, b["id"], {}, hong)
+    for _ in range(2):
+        ct = ky_cham.chi_tiet_bai(goc, ky, b["id"])
+        assert ct["o_da_doc"] == [] and all(c["khung"] is None for c in ct["cho"])
+    assert cv2.imread(ct["bai"]["FilePath"]).shape[:2] == hong.shape
+    assert ky_cham.dat_gia_tri(goc, ky, b["id"], "P1", 0, "A")["bai"]["TongDiem"] == 9.75
+
+
+def test_bai_cho_cua_1_0(goc, ky, anh):
+    """Bài trùng SBD đang chờ trả lời lúc cập nhật ứng dụng cũng phải mở được."""
+    ky_cham.cham_anh(goc, ky, anh["chup"])
+    kq = ky_cham.cham_anh(goc, ky, anh["sai_1"])
+    f = os.path.join(goc, "ky", ky, "ky.json")
+    d = json.loads(ky_cham.Path(f).read_text(encoding="utf-8"))
+    for k in ("NghiNgo", "MayDoc", "anh_phang"):
+        del d["cho"][0][k]
+    d["cho"][0]["nghi_ngo"] = {"mo": [], "khac": []}
+    ky_cham.Path(f).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    assert ky_cham.danh_sach_cho(goc, ky)[0]["bai"]["TongDiem"] == 9.75
+    assert ky_cham.xu_ly_trung(goc, ky, kq["bai"]["id"], "GIU_CA_HAI")["TongDiem"] == 9.75
 
 
 def test_anh_khong_dat_bi_tu_choi(goc, ky, anh):
@@ -176,17 +352,18 @@ def test_sbd_mo_khong_tinh_la_trung(goc, ky, anh):
 
 def test_sua_sbd_va_ma_de_tinh_lai_diem(goc, ky, anh):
     b = ky_cham.cham_anh(goc, ky, anh["mo_sbd"])["bai"]
-    b = ky_cham.sua_bai(goc, ky, b["id"], SBD_2, "103")
+    ky_cham.dat_gia_tri(goc, ky, b["id"], "SBD", 0, SBD_2)
+    b = ky_cham.dat_gia_tri(goc, ky, b["id"], "MADE", 0, "103")["bai"]
     assert (b["SBD"], b["HoTen"], b["MaDe"], b["TongDiem"]) == (SBD_2, "Trần Thị Bình", "0103", 9.75)
-    assert (b["TrangThai"], b["GhiChu"]) == ("OK", "Đã sửa thủ công trên phần mềm")
+    assert (b["TrangThai"], b["GhiChu"]) == ("OK", "Sửa tay: SBD 1234?678→12345679, mã đề 0102→0103")
     assert ky_cham.danh_sach_bai(goc, ky)[0]["TongDiem"] == 9.75
 
 
 def test_sua_thanh_sbd_da_co(goc, ky, anh):
     ky_cham.cham_anh(goc, ky, anh["chup"])
     b = ky_cham.cham_anh(goc, ky, anh["em_2"])["bai"]
-    b = ky_cham.sua_bai(goc, ky, b["id"], SBD, MA_DE)
-    assert b["TrangThai"] == "CẦN KIỂM TRA" and "Trùng SBD" in b["GhiChu"]
+    b = ky_cham.dat_gia_tri(goc, ky, b["id"], "SBD", 0, SBD)["bai"]
+    assert b["TrangThai"] == "CẦN KIỂM TRA" and b["TrungSBD"] and "Trùng SBD" in b["GhiChu"]
     assert all("Trùng SBD" in x["GhiChu"] for x in ky_cham.danh_sach_bai(goc, ky))
 
 
@@ -194,22 +371,15 @@ def test_sua_het_trung_thi_het_canh_bao(goc, ky, anh):
     ky_cham.cham_anh(goc, ky, anh["chup"])
     kq = ky_cham.cham_anh(goc, ky, anh["sai_1"])
     ky_cham.xu_ly_trung(goc, ky, kq["bai"]["id"], "GIU_CA_HAI")
-    ky_cham.sua_bai(goc, ky, kq["bai"]["id"], SBD_2, MA_DE)
+    ky_cham.dat_gia_tri(goc, ky, kq["bai"]["id"], "SBD", 0, SBD_2)
     assert [b["TrangThai"] for b in ky_cham.danh_sach_bai(goc, ky)] == ["OK", "OK"]
 
 
-def test_sua_ma_de_khong_co(goc, ky, anh):
-    b = ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]
-    with pytest.raises(ValueError, match="7777"):
-        ky_cham.sua_bai(goc, ky, b["id"], SBD, "7777")
-    assert ky_cham.danh_sach_bai(goc, ky)[0] == b
-
-
-@pytest.mark.parametrize("sbd", ["", "12a45678", "123456789"])
-def test_sua_sbd_khong_hop_le(goc, ky, anh, sbd):
-    b = ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]
-    with pytest.raises(ValueError, match="Số báo danh"):
-        ky_cham.sua_bai(goc, ky, b["id"], sbd, MA_DE)
+def test_sua_sbd_ngoai_danh_sach_thi_hoi_lai(goc, ky, anh):
+    b = ky_cham.cham_anh(goc, ky, anh["mo_sbd"])["bai"]
+    ct = ky_cham.dat_gia_tri(goc, ky, b["id"], "SBD", 0, "87654321")
+    assert con_lai(ct) == [("SBD", 0)] and "không có trong danh sách" in cho(ct, "SBD")["ly_do"]
+    assert ky_cham.xac_nhan(goc, ky, b["id"], "SBD", 0)["bai"]["TrangThai"] == "OK"
 
 
 def test_tim_kiem_va_loc(goc, ky, anh):
@@ -272,22 +442,6 @@ def test_ky_khong_co_danh_sach_hs_bo_cot_hoc_sinh(goc, dap_an, anh, tmp_path):
     assert openpyxl.load_workbook(tmp_path / "bang.xlsx").active["B1"].value == "MaDe"
 
 
-def test_cat_anh_sbd_de_doi_chieu(goc, ky, anh, tmp_path):
-    b = ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]
-    dich = tmp_path / "sbd.jpg"
-    ky_cham.cat_anh_sbd(goc, ky, b["id"], str(dich))
-    cat = cv2.imread(str(dich), cv2.IMREAD_GRAYSCALE)
-    goc_anh = ve_phieu()[LE + 110:LE + 860, LE + 1340:LE + 1960]
-    assert cat.shape == goc_anh.shape
-    mo = [cv2.GaussianBlur(a, (0, 0), 6).ravel() for a in (cat, goc_anh)]  # các ô tô xê dịch vài px do căn ô
-    assert np.corrcoef(*mo)[0, 1] > 0.8  # đúng vùng SBD và mã đề
-
-
-def test_cat_anh_cua_bai_khong_co(goc, ky, tmp_path):
-    with pytest.raises(ValueError, match="Không tìm thấy bài"):
-        ky_cham.cat_anh_sbd(goc, ky, "../../x", str(tmp_path / "x.jpg"))
-
-
 def test_xoa_bai(goc, ky, anh):
     a = ky_cham.cham_anh(goc, ky, anh["chup"])["bai"]
     b = ky_cham.cham_anh(goc, ky, anh["em_2"])["bai"]
@@ -308,21 +462,6 @@ def test_xoa_bai_cu_thi_bai_dang_cho_duoc_luu(goc, ky, anh):
 
 def test_sua_sbd_van_giu_nghi_ngo_ve_cau_tra_loi(goc, ky, anh):
     """Sửa số báo danh không có nghĩa là người chấm đã xem các câu đọc chưa chắc."""
-    b = ky_cham.cham_anh(goc, ky, anh["scan"])["bai"]
-    cau = b["GhiChu"]
-    assert "III." in cau
-    b = ky_cham.sua_bai(goc, ky, b["id"], SBD_2, MA_DE)
-    assert (b["TrangThai"], b["GhiChu"]) == ("CẦN KIỂM TRA", f"Đã sửa thủ công trên phần mềm; {cau}")
-    # Lưu mà không đổi gì là xác nhận đã đối chiếu.
-    b = ky_cham.sua_bai(goc, ky, b["id"], SBD_2, MA_DE)
-    assert (b["TrangThai"], b["GhiChu"]) == ("OK", "Đã đối chiếu với phiếu")
-    assert ky_cham.sua_bai(goc, ky, b["id"], SBD, MA_DE)["TrangThai"] == "OK"
-
-
-def test_sua_sbd_thi_het_nghi_ngo_ve_sbd(goc, ky, tmp_path):
-    phieu = ve_phieu()
-    phieu[LE + 260:LE + 830, LE + 1390:LE + 1725] = 252  # lóa mất vùng số báo danh
-    b = ky_cham.cham_anh(goc, ky, ghi_anh(tmp_path / "a.jpg", chup_gia(phieu, rong=2250, cao=3000)))["bai"]
-    assert "Không thấy rõ ô tròn ở SBD" in b["GhiChu"]
-    b = ky_cham.sua_bai(goc, ky, b["id"], SBD, MA_DE)
-    assert (b["TrangThai"], b["GhiChu"]) == ("OK", "Đã sửa thủ công trên phần mềm")
+    b = ky_cham.cham_anh(goc, ky, anh["to_sai"])["bai"]
+    ct = ky_cham.dat_gia_tri(goc, ky, b["id"], "SBD", 0, SBD_2)
+    assert (ct["bai"]["TrangThai"], len(con_lai(ct))) == ("CẦN KIỂM TRA", 3)

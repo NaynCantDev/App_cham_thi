@@ -1,42 +1,30 @@
 package vn.chamthi.offline.man_hinh
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,118 +32,105 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import java.io.File
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import vn.chamthi.offline.Bai
+import vn.chamthi.offline.ChiTiet
+import vn.chamthi.offline.Cho
 import vn.chamthi.offline.LoiCham
 import vn.chamthi.offline.LoiNghiepVu
+import vn.chamthi.offline.Phan
+import vn.chamthi.offline.TrangThaiCho
 
-private const val PHONG_TOI_DA = 6f
+private const val NGHI_SAU_KHI_SANG = 600L // ms
 
-class ChiTietBaiViewModel(
-    private val loiCham: LoiCham, private val kyId: String, private val baiId: String, private val boNhoTam: File,
-) : ViewModel() {
-    var bai by mutableStateOf<Bai?>(null)
-        private set
-    var sbd by mutableStateOf("")
-        private set
-    var maDe by mutableStateOf("")
+class ChiTietBaiViewModel(private val loiCham: LoiCham, private val kyId: String, private val baiId: String) : ViewModel() {
+    var chiTiet by mutableStateOf<ChiTiet?>(null)
         private set
     var loi by mutableStateOf<String?>(null)
         private set
-    var daLuu by mutableStateOf(false)
+
+    /** Đang mở màn xem phiếu. */
+    var xemPhieu by mutableStateOf(false)
         private set
 
-    /** Vùng số báo danh và mã đề cắt từ phiếu, để đối chiếu ngay cạnh ô nhập. */
-    var anhSbd by mutableStateOf<Bitmap?>(null)
+    /** Chỗ đang chọn trên phiếu; null thì hiện cả phiếu. */
+    var chon by mutableStateOf<Cho?>(null)
+        private set
+
+    /** Đang lưu, hoặc vừa tự sang chỗ mới: bỏ qua mọi quyết định. */
+    var dangLuu = false
         private set
 
     init {
-        viewModelScope.launch {
+        chay { chiTiet = loiCham.chiTiet(kyId, baiId) }
+    }
+
+    fun moPhieu(cho: Cho?) {
+        chonCho(cho)
+        xemPhieu = true
+    }
+
+    fun dongPhieu() {
+        chonCho(null)
+        xemPhieu = false
+    }
+
+    fun chonCho(cho: Cho?) {
+        chon = cho
+        loi = null
+    }
+
+    fun sangChoTiep() = chonCho(chiTiet?.nghiSau(chon))
+
+    fun dat(giaTri: String) = luu { loiCham.datGiaTri(kyId, baiId, it, giaTri) }
+
+    fun xacNhan() = luu { loiCham.xacNhan(kyId, baiId, it) }
+
+    /** Lưu quyết định cho chỗ đang chọn. Xong một chỗ nghi ngờ thì sang ngay chỗ nghi ngờ kế tiếp. */
+    private fun luu(viec: suspend (Cho) -> ChiTiet) {
+        val cho = chon ?: return
+        if (dangLuu) return
+        dangLuu = true
+        chay {
             try {
-                val b = loiCham.danhSachBai(kyId, "", false).firstOrNull { it.id == baiId }
-                    ?: throw LoiNghiepVu("Không tìm thấy bài này.")
-                bai = b
-                sbd = b.sbd
-                maDe = b.maDe
-                val tep = File(boNhoTam, "sbd_$baiId.jpg")
-                try {
-                    loiCham.catAnhSbd(kyId, baiId, tep)
-                    anhSbd = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(tep.path) }
-                } finally {
-                    tep.delete()
+                val moi = viec(cho)
+                chiTiet = moi
+                val lai = moi.cho.firstOrNull { it.cung(cho) }
+                if (cho.nghi && lai?.nghi != true) {
+                    chonCho(moi.nghiSau(cho))
+                    delay(NGHI_SAU_KHI_SANG) // chạm đúp không quyết định luôn câu mới chưa kịp nhìn
+                } else {
+                    chonCho(lai)
                 }
-            } catch (e: LoiNghiepVu) {
-                loi = e.message
+            } finally {
+                dangLuu = false
             }
         }
     }
 
-    fun nhapSbd(moi: String) {
-        sbd = moi
-        daLuu = false
-        loi = null
+    fun xoa(xong: () -> Unit) = chay {
+        loiCham.xoaBai(kyId, baiId)
+        xong()
     }
 
-    fun nhapMaDe(moi: String) {
-        maDe = moi
-        daLuu = false
-        loi = null
-    }
-
-    /** Còn chỗ máy đọc chưa chắc và chưa sửa gì: lưu lúc này là xác nhận đã xem phiếu. */
-    val dangDoiChieu: Boolean get() = bai?.let { it.nghiNgo.co && it.sbd == sbd && it.maDe == maDe } == true
-
-    fun xoa(xong: () -> Unit) {
+    private fun chay(viec: suspend () -> Unit) {
         viewModelScope.launch {
             try {
-                loiCham.xoaBai(kyId, baiId)
-                xong()
-            } catch (e: LoiNghiepVu) {
-                loi = e.message
-            }
-        }
-    }
-
-    fun luu() {
-        viewModelScope.launch {
-            loi = null
-            try {
-                val b = loiCham.suaBai(kyId, baiId, sbd, maDe)
-                bai = b
-                sbd = b.sbd
-                maDe = b.maDe
-                daLuu = true
+                viec()
             } catch (e: LoiNghiepVu) {
                 loi = e.message
             }
@@ -163,18 +138,27 @@ class ChiTietBaiViewModel(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChiTietBai(vm: ChiTietBaiViewModel, khiQuayLai: () -> Unit) {
-    val bai = vm.bai
-    var xemPhieu by rememberSaveable { mutableStateOf(false) }
+    val cuon = rememberScrollState() // giữ chỗ đang đọc khi mở phiếu rồi quay lại
+    val ct = vm.chiTiet
+    if (vm.xemPhieu && ct != null) {
+        BackHandler(onBack = vm::dongPhieu)
+        XemPhieu(vm, ct)
+    } else {
+        BaiLam(vm, ct, cuon, khiQuayLai)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BaiLam(vm: ChiTietBaiViewModel, ct: ChiTiet?, cuon: ScrollState, khiQuayLai: () -> Unit) {
     var hoiXoa by rememberSaveable { mutableStateOf(false) }
-    if (xemPhieu && bai != null) XemPhieu(bai.fileAnh) { xemPhieu = false }
-    if (hoiXoa && bai != null) {
+    if (hoiXoa && ct != null) {
         AlertDialog(
             onDismissRequest = { hoiXoa = false },
             title = { Text("Xóa bài này?") },
-            text = { Text("Điểm và ảnh phiếu của ${bai.tenHien} sẽ bị xóa khỏi máy, không lấy lại được.") },
+            text = { Text("Điểm và ảnh phiếu của ${ct.bai.tenHien} sẽ bị xóa khỏi máy, không lấy lại được.") },
             confirmButton = {
                 TextButton(onClick = {
                     hoiXoa = false
@@ -195,59 +179,69 @@ fun ChiTietBai(vm: ChiTietBaiViewModel, khiQuayLai: () -> Unit) {
                     }
                 },
                 actions = {
-                    if (bai != null) IconButton(onClick = { hoiXoa = true }) {
+                    if (ct != null) IconButton(onClick = { hoiXoa = true }) {
                         Icon(Icons.Filled.Delete, contentDescription = "Xóa bài này")
                     }
                 },
             )
         },
-        bottomBar = { if (bai != null) ThanhLuu(vm, bai) },
+        bottomBar = {
+            if (ct != null) Surface(shadowElevation = 6.dp) {
+                val rong = Modifier.navigationBarsPadding().padding(16.dp).fillMaxWidth().heightIn(min = 52.dp)
+                val soCho = ct.conLai.size
+                if (soCho > 0) Button({ vm.moPhieu(ct.conLai.first()) }, rong) { Text("Xem lại $soCho chỗ") }
+                else OutlinedButton({ vm.moPhieu(null) }, rong) { Text("Xem cả phiếu") }
+            }
+        },
     ) { le ->
-        Column(
-            Modifier.padding(le).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            if (bai == null) {
-                vm.loi?.let { KhungLoi(it) }
-                return@Column
-            }
-            TomTatBai(bai)
-            Column {
-                DongDiem("Phần I", bai.dungP1, bai.diemP1)
-                DongDiem("Phần II", bai.dungP2, bai.diemP2)
-                DongDiem("Phần III", bai.dungP3, bai.diemP3)
-            }
-            OutlinedButton({ xemPhieu = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Xem cả phiếu") }
-
-            Text("Sửa số báo danh, mã đề", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            vm.anhSbd?.let {
-                Image(
-                    it.asImageBitmap(), contentDescription = "Phần tô số báo danh và mã đề trên phiếu",
-                    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium), contentScale = ContentScale.FillWidth,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OSo("Số báo danh", vm.sbd, "sbd", Modifier.weight(3f), vm::nhapSbd)
-                OSo("Mã đề", vm.maDe, "ma_de", Modifier.weight(2f), vm::nhapMaDe)
-            }
-            CauTraLoi(bai)
+        Column(Modifier.padding(le).verticalScroll(cuon).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            vm.loi?.let { KhungLoi(it) }
+            if (ct != null) NoiDungBai(vm, ct)
         }
     }
 }
 
-/** Luôn nằm dưới màn hình để thấy ngay kết quả của việc lưu, dù đang cuộn ở đâu. */
 @Composable
-private fun ThanhLuu(vm: ChiTietBaiViewModel, bai: Bai) {
-    Surface(shadowElevation = 6.dp) {
-        Column(Modifier.navigationBarsPadding().imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            vm.loi?.let { KhungLoi(it) }
-            if (vm.daLuu) {
-                Text("Đã lưu, điểm mới ${hienDiem(bai.tongDiem)}", color = MauTrangThaiHienTai.current.dat, fontWeight = FontWeight.SemiBold)
-                if (!bai.dat) Text(bai.ghiChu, style = MaterialTheme.typography.bodySmall, color = MauTrangThaiHienTai.current.canXem)
+private fun NoiDungBai(vm: ChiTietBaiViewModel, ct: ChiTiet) {
+    val bai = ct.bai
+    val mau = MauTrangThaiHienTai.current
+    TomTatBai(bai) {
+        if (bai.trungSbd) Text("Trùng SBD với bài khác", style = MaterialTheme.typography.bodySmall, color = mau.canXem)
+    }
+    if (ct.conLai.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TieuDe("Cần xem lại (${ct.conLai.size})")
+            if (bai.soChuaCham > 0) Text(
+                "${bai.soChuaCham} câu có dấu hiệu tô sai quy định nên chưa chấm. Chọn đáp án hoặc quyết định không tính điểm.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            for (cho in ct.conLai) DongNghi(cho) { vm.moPhieu(cho) }
+        }
+    } else if (bai.ghiChu.isNotEmpty()) {
+        Text(bai.ghiChu, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Column {
+        DongDiem("Phần I", bai.dungP1, bai.diemP1)
+        DongDiem("Phần II", bai.dungP2, bai.diemP2)
+        DongDiem("Phần III", bai.dungP3, bai.diemP3)
+    }
+    CauTraLoi(ct, vm::moPhieu)
+}
+
+@Composable
+private fun TieuDe(chu: String) =
+    Text(chu, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+
+@Composable
+private fun DongNghi(cho: Cho, khiMo: () -> Unit) {
+    val mau = MauTrangThaiHienTai.current
+    Surface(khiMo, Modifier.fillMaxWidth(), color = mau.nenCanXem, contentColor = mau.canXem, shape = MaterialTheme.shapes.medium) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(cho.ten, fontWeight = FontWeight.SemiBold)
+                Text(cho.lyDo, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
-            Button(vm::luu, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Text(if (vm.dangDoiChieu) "Đã xem phiếu, giữ kết quả này" else "Lưu và tính lại điểm")
-            }
+            if (cho.giaTri.isNotEmpty()) Text(cho.hien, Modifier.padding(start = 12.dp), fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -262,92 +256,54 @@ private fun DongDiem(phan: String, dung: String, diem: Double) {
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
-/** Những gì máy đọc được, để người chấm so với phiếu. */
-@Composable
-private fun CauTraLoi(bai: Bai) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Câu trả lời máy đọc được", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-        NhomTraLoi("Phần I", bai.traLoiP1)
-        NhomTraLoi("Phần II", bai.traLoiP2.chunked(4) { cau -> cau.joinToString(" ") { if (it == "D") "Đ" else it.ifEmpty { "–" } } })
-        NhomTraLoi("Phần III", bai.traLoiP3)
-    }
-}
-
+/** Những gì máy đọc được hoặc người chấm đã sửa. Chạm vào ô nào thì mở phiếu ngay chỗ đó. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NhomTraLoi(phan: String, traLoi: List<String>) {
-    if (traLoi.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(phan, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            traLoi.forEachIndexed { i, chu ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.clearAndSetSemantics {
-                        contentDescription = "$phan câu ${i + 1}: ${chu.ifEmpty { "bỏ trống" }}"
-                    },
-                ) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), Arrangement.spacedBy(6.dp)) {
-                        Text("${i + 1}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(chu.ifEmpty { "–" }, fontWeight = FontWeight.SemiBold)
-                    }
+private fun CauTraLoi(ct: ChiTiet, khiMo: (Cho) -> Unit) {
+    val theoPhan = ct.cho.groupBy { it.phan }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TieuDe("Máy đọc được")
+        Text(
+            "Chạm vào một ô để so với phiếu hoặc sửa.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (cho in theoPhan[Phan.SBD].orEmpty() + theoPhan[Phan.MADE].orEmpty()) O(cho, cho.ten, khiMo)
+        }
+        for ((phan, ten) in listOf(Phan.P1 to "Phần I", Phan.P2 to "Phần II", Phan.P3 to "Phần III")) {
+            val cac = theoPhan[phan] ?: continue
+            Text(ten, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (phan == Phan.P2) cac.chunked(4).forEachIndexed { cau, y ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Câu ${cau + 1}", Modifier.width(52.dp))
+                    y.forEachIndexed { i, cho -> O(cho, "${"abcd"[i]}", khiMo) }
                 }
+            } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (cho in cac) O(cho, "${cho.so + 1}", khiMo)
             }
         }
     }
 }
 
 @Composable
-private fun OSo(nhan: String, giaTri: String, the: String, modifier: Modifier, doi: (String) -> Unit) {
-    OutlinedTextField(
-        value = giaTri, onValueChange = doi, label = { Text(nhan) }, singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = modifier.testTag(the),
-    )
-}
-
-/** Phiếu toàn màn hình: chụm để phóng to, kéo để xem, chạm hai lần để phóng nhanh hoặc trở lại. */
-@Composable
-private fun XemPhieu(duongDan: String, khiDong: () -> Unit) {
-    val anh by produceState<Bitmap?>(null, duongDan) {
-        // Phiếu là ảnh xám nên RGB_565 đủ dùng và chỉ tốn nửa bộ nhớ.
-        val cach = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
-        value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(duongDan, cach) }
+private fun O(cho: Cho, nhan: String, khiMo: (Cho) -> Unit) {
+    val mau = MauTrangThaiHienTai.current
+    val (nen, chu) = when (cho.trangThai) {
+        TrangThaiCho.NGHI -> mau.nenCanXem to mau.canXem
+        TrangThaiCho.DA_SUA -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurface
     }
-    var phong by remember { mutableFloatStateOf(1f) }
-    var doi by remember { mutableStateOf(Offset.Zero) }
-    var khung by remember { mutableStateOf(IntSize.Zero) }
-
-    fun dat(phongMoi: Float, doiMoi: Offset) {
-        phong = phongMoi.coerceIn(1f, PHONG_TOI_DA)
-        val gioiHan = Offset(khung.width * (phong - 1) / 2, khung.height * (phong - 1) / 2)
-        doi = Offset(doiMoi.x.coerceIn(-gioiHan.x, gioiHan.x), doiMoi.y.coerceIn(-gioiHan.y, gioiHan.y))
-    }
-
-    Dialog(khiDong, DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color(0xFF0C1116)).safeDrawingPadding().clipToBounds(), Alignment.Center) {
-            val a = anh
-            if (a == null) CircularProgressIndicator(color = Color.White)
-            else Image(
-                a.asImageBitmap(), contentDescription = "Ảnh phiếu", contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().onSizeChanged { khung = it }
-                    .transformable(rememberTransformableState { tiLe, keo, _ -> dat(phong * tiLe, doi * tiLe + keo) })
-                    .pointerInput(Unit) {
-                        detectTapGestures(onDoubleTap = { cham ->
-                            if (phong > 1f) dat(1f, Offset.Zero)
-                            else dat(3f, (Offset(khung.width / 2f, khung.height / 2f) - cham) * 2f)
-                        })
-                    }
-                    .graphicsLayer {
-                        scaleX = phong
-                        scaleY = phong
-                        translationX = doi.x
-                        translationY = doi.y
-                    },
-            )
-            IconButton(khiDong, Modifier.align(Alignment.TopEnd).padding(8.dp).background(Color(0x99000000), MaterialTheme.shapes.extraLarge)) {
-                Icon(Icons.Filled.Close, contentDescription = "Đóng ảnh phiếu", tint = Color.White)
-            }
+    val giaTri = if (cho.chuaCham) "chưa chấm" else if (cho.giaTri.isEmpty()) "bỏ trống" else cho.hien
+    Surface(
+        { khiMo(cho) }, color = nen, contentColor = chu, shape = MaterialTheme.shapes.small,
+        modifier = Modifier.clearAndSetSemantics {
+            contentDescription = "${cho.ten}: $giaTri"
+            onClick { khiMo(cho); true }
+        },
+    ) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), Arrangement.spacedBy(6.dp)) {
+            Text(nhan, color = chu.copy(alpha = 0.75f))
+            Text(if (cho.chuaCham) "?" else cho.hien.takeIf { cho.giaTri.isNotEmpty() } ?: "–", fontWeight = FontWeight.SemiBold)
         }
     }
 }

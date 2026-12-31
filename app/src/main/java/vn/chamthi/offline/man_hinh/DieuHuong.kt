@@ -33,6 +33,7 @@ fun DieuHuong(loiCham: LoiCham) {
             ChupVoiQuyen(
                 viewModel { ChupViewModel(loiCham, kyId) },
                 khiXemKetQua = { dieuHuong.navigate("ky/$kyId/ket_qua") },
+                khiMoBai = { dieuHuong.navigate("ky/$kyId/bai/$it") },
                 khiQuayLai = { dieuHuong.popBackStack() },
             )
         }
@@ -48,7 +49,7 @@ fun DieuHuong(loiCham: LoiCham) {
             val kyId = muc.arguments!!.getString("id")!!
             val baiId = muc.arguments!!.getString("baiId")!!
             ChiTietBai(
-                viewModel { ChiTietBaiViewModel(loiCham, kyId, baiId, boNhoTam) },
+                viewModel { ChiTietBaiViewModel(loiCham, kyId, baiId) },
                 khiQuayLai = { dieuHuong.popBackStack() },
             )
         }

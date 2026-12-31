@@ -23,7 +23,7 @@ P2 = [0.1, 0.25, 0.5, 1.0]
 
 def _mon(p1, p3, diem_p3):
     return {"p1_count": p1, "p1_weight": 0.25, "p2_count": 4, "p2_diem": P2,
-            "p3_count": p3, "p3_weight": diem_p3, "bw_mode": False}
+            "p3_count": p3, "p3_weight": diem_p3}
 
 
 MON = {"toan": _mon(12, 6, 0.5), "ly_hoa_sinh": _mon(18, 6, 0.25), "ktpl_su_dia": _mon(24, 0, 0.0)}
@@ -70,9 +70,8 @@ def main():
     p.add_argument("thu_muc", nargs="?", default="mau_thu")
     p.add_argument("--dap-an", help="mặc định là dap_an.xlsx trong thư mục ảnh")
     p.add_argument("--mon", choices=MON, default="toan")
-    p.add_argument("--den-trang", action="store_true")
     a = p.parse_args()
-    kq = do(a.thu_muc, a.dap_an or Path(a.thu_muc) / "dap_an.xlsx", {**MON[a.mon], "bw_mode": a.den_trang})
+    kq = do(a.thu_muc, a.dap_an or Path(a.thu_muc) / "dap_an.xlsx", MON[a.mon])
     for k in kq:
         if k["loai"] != "DUNG":
             print(f"{k['ten_file']}: {NHAN[k['loai']]}. {k['chi_tiet']}")
